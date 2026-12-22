@@ -110,13 +110,15 @@ int main(void){
  dict_write_int32(&reply,MESSAGE_KEY_ACTIVITY_STATE,PhoneActivityStateNone);
  dict_write_int32(&reply,MESSAGE_KEY_SUMMARY_POINTS,42);
  dict_write_cstring(&reply,MESSAGE_KEY_ACTIVITY_ID,"restored");
- dict_write_int32(&reply,MESSAGE_KEY_STRAVA_STATUS,HistoryStravaFailed);
+ dict_write_int32(&reply,MESSAGE_KEY_STRAVA_STATUS,HistoryStravaUploading);
+ dict_write_int32(&reply,MESSAGE_KEY_UPLOAD_PENDING,1);
  inbox_received_callback(&reply,NULL);assert(states==prior_states+1);
  assert(g_pacelet.summary_points==42);
  assert(strcmp(g_pacelet.finished_activity_id,"restored")==0);
- assert(g_pacelet.finished_strava_status==HistoryStravaFailed);
+ assert(g_pacelet.finished_strava_status==HistoryStravaUploading);
+ assert(g_pacelet.upload_pending);
  g_pacelet.pending_command=0;
- puts("ok - recovery waits for the matching finish acknowledgement and restores its upload status");
+ puts("ok - recovery waits for matching finish acknowledgement, then gets upload status and pending flag together");
 
  g_pacelet.activity_state=ActivityStateActive;g_pacelet.page=PageRoute;
  strcpy(g_pacelet.activity_id,"track");

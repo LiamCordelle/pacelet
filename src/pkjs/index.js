@@ -98,11 +98,15 @@ recovery = ActivityRecovery.createActivityRecovery({
 
 var restoredActivity = recovery.restore();
 
+// Fold synchronous upload startup into the single FINISH acknowledgement.
+var finishingActivityId = '';
+
 var strava = StravaService.createStravaService({
   store: store,
   request: StravaService.createHttpRequest(XMLHttpRequest),
   log: log,
   onActivityUpdate: function(activityId) {
+    if (activityId === finishingActivityId) { return; }
     var activity = store.getActivity(activityId);
     log('Strava activity updated: ' + activityId);
     sendUploadStateToWatch(activity);
@@ -110,12 +114,15 @@ var strava = StravaService.createStravaService({
   }
 });
 
-function sendUploadStateToWatch(activity) {
-  var pending = store.getActivities().some(function(activity) {
+function anyUploadPending() {
+  return store.getActivities().some(function(activity) {
     return activity.stravaStatus === 'uploading' ||
       activity.stravaStatus === 'processing';
   });
-  var message = { UPLOAD_PENDING: pending ? 1 : 0 };
+}
+
+function sendUploadStateToWatch(activity) {
+  var message = { UPLOAD_PENDING: anyUploadPending() ? 1 : 0 };
   if (activity) {
     message.ACTIVITY_ID = activity.id;
     message.STRAVA_STATUS = HistoryMessages.stravaStatusCode(activity);
@@ -253,7 +260,7 @@ function discardRecoveredActivity(activityId) {
   }
 }
 
-function sendFinishedSummary(finishedActivity, saved) {
+function sendFinishedSummary(finishedActivity) {
   sendMessage({
     ACTIVITY_STATE: ActivityRecovery.STATE_NONE,
     SUMMARY_DISTANCE_M: finishedActivity.summaryDistanceM ||
@@ -261,13 +268,12 @@ function sendFinishedSummary(finishedActivity, saved) {
     SUMMARY_MOVING_S: finishedActivity.movingTimeS || 0,
     SUMMARY_HR: HistoryMessages.hrSummaryString(finishedActivity),
     STRAVA_STATUS: HistoryMessages.stravaStatusCode(finishedActivity),
+    UPLOAD_PENDING: anyUploadPending() ? 1 : 0,
     SUMMARY_POINTS: finishedActivity.points ?
       finishedActivity.points.length : 0,
     ACTIVITY_ID: finishedActivity.id,
-    RECOVERY_MESSAGE: saved ? '' : 'SAVE FAILED'
-  },
-  saved ? 'Activity saved' : 'Activity summary sent',
-  'Activity summary send failed');
+    RECOVERY_MESSAGE: ''
+  }, 'Activity saved', 'Activity summary send failed');
 }
 
 function finishActivity(activityId, pauseWindows) {
@@ -278,7 +284,7 @@ function finishActivity(activityId, pauseWindows) {
   if (!finishedActivity) {
     alreadySaved = activityId ? store.getActivity(activityId) : null;
     if (alreadySaved) {
-      sendFinishedSummary(alreadySaved, true);
+      sendFinishedSummary(alreadySaved);
     } else {
       sendActivityStateToWatch('NO ACTIVE ACTIVITY');
     }
@@ -304,12 +310,20 @@ function finishActivity(activityId, pauseWindows) {
     sendActivityStateToWatch('SAVE FAILED');
     return;
   }
-  sendFinishedSummary(finishedActivity, saved);
-
-  if (saved) {
+  finishingActivityId = finishedActivity.id;
+  try {
     strava.maybeUpload(finishedActivity);
+  } finally {
+    finishingActivityId = '';
+    // Use the persisted status, not the tracker snapshot, so the watch can
+    // enter upload directly or accurately show a local-only save or an upload failure.
+    var stored = store.getActivity(finishedActivity.id) || finishedActivity;
+    sendFinishedSummary(stored);
+    if (stored.stravaStatus && stored.stravaStatus !== 'not_uploaded') {
+      sendHistoryToWatch(HistoryMessages.activityStatusMessage(stored));
+    }
+    gps.stopIfIdle();
   }
-  gps.stopIfIdle();
 }
 
 function sendHistoryToWatch(notice) {

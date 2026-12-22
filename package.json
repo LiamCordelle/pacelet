@@ -2,7 +2,7 @@
   "name": "pacelet",
   "description": "Pebble smartwatch activity tracker with phone GPS, heart rate, and optional personal Strava upload using user-supplied credentials.",
   "author": "Liam Cordelle",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "keywords": [
     "pebble-app"
   ],
@@ -23,6 +23,7 @@
     "displayName": "Pacelet",
     "uuid": "4481EF3F-FB7F-4EE1-85C4-5B3E1DBA08B2",
     "sdkVersion": "3",
+    "manifestVersion": 1,
     "enableMultiJS": true,
     "targetPlatforms": [
       "emery"

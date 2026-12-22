@@ -322,6 +322,65 @@ run('only the current recording can request a bounded route', function() {
   assert.deepStrictEqual(reply.ROUTE_POINTS, [1, 75, 190]);
 });
 
+run('finish acknowledges a saved activity with its current Strava state in one message', function() {
+  var storage = createMemoryStorage();
+  var requests = [];
+  var poll;
+  global.setTimeout = function(fn) { poll = fn; };
+  storage.setItem(ActivityStore.SETTINGS_KEY, JSON.stringify({
+    stravaEnabled: true, stravaAutoUpload: true,
+    stravaClientId: '42', stravaClientSecret: 'test',
+    stravaRefreshToken: 'test-refresh', stravaAccessToken: 'test-access',
+    stravaExpiresAt: 9999999999, stravaScope: 'activity:write'
+  }));
+  function PendingRequest() {}
+  PendingRequest.prototype.open = function(method) { this.method = method; };
+  PendingRequest.prototype.setRequestHeader = function() {};
+  PendingRequest.prototype.send = function() {
+    if (this.method === 'POST') {
+      assert.strictEqual(JSON.parse(storage.getItem(ActivityStore.ACTIVITIES_KEY))[0]
+        .stravaStatus, 'uploading');
+    }
+    requests.push(this);
+  };
+  var runtime = launchRuntime(storage, { XMLHttpRequest: PendingRequest });
+  runtime.ready();
+  runtime.send({ REQUEST_GPS: 1, GPS_REQUEST_ID: 1 });
+  runtime.send({ START_ACTIVITY: 1, ACTIVITY_TYPE: 1 });
+  var id = latestMessageWith(runtime.messages, 'ACTIVITY_STATE', 1).ACTIVITY_ID;
+  var start = runtime.messages.length;
+  runtime.send({ FINISH_ACTIVITY: 1, ACTIVITY_ID: id });
+  var finish = runtime.messages.slice(start).filter(function(message) {
+    return message.ACTIVITY_ID === id && message.STRAVA_STATUS !== undefined;
+  });
+  assert.strictEqual(finish.length, 1);
+  assert.strictEqual(finish[0].ACTIVITY_STATE, 0);
+  assert.strictEqual(finish[0].SUMMARY_POINTS, 1);
+  assert.strictEqual(finish[0].STRAVA_STATUS, 2);
+  assert.strictEqual(finish[0].UPLOAD_PENDING, 1);
+  assert.strictEqual(requests.length, 1);
+
+  // A lost acknowledgement can be retried without posting a second upload.
+  runtime.send({ FINISH_ACTIVITY: 1, ACTIVITY_ID: id });
+  var retry = latestMessageWith(runtime.messages, 'SUMMARY_POINTS');
+  assert.deepStrictEqual(retry, finish[0]);
+  assert.strictEqual(requests.length, 1);
+
+  requests[0].status = 201;
+  requests[0].responseText = JSON.stringify({id: 42});
+  requests[0].onload();
+  assert.strictEqual(latestMessageWith(runtime.messages, 'STRAVA_STATUS', 3)
+    .UPLOAD_PENDING, 1);
+  assert.strictEqual(typeof poll, 'function');
+  poll();
+  assert.strictEqual(requests[1].method, 'GET');
+  requests[1].status = 200;
+  requests[1].responseText = JSON.stringify({activity_id: 123});
+  requests[1].onload();
+  assert.strictEqual(latestMessageWith(runtime.messages, 'STRAVA_STATUS', 4)
+    .UPLOAD_PENDING, 0);
+});
+
 run('an offline Strava upload reports failure and keeps the saved activity', function() {
   var storage = createMemoryStorage();
   storage.setItem(ActivityStore.SETTINGS_KEY, JSON.stringify({
@@ -342,6 +401,7 @@ run('an offline Strava upload reports failure and keeps the saved activity', fun
   runtime.send({ FINISH_ACTIVITY: 1, ACTIVITY_ID: id });
   var failure = latestMessageWith(runtime.messages, 'STRAVA_STATUS', 5);
   assert.strictEqual(failure.ACTIVITY_ID, id);
+  assert.strictEqual(failure.SUMMARY_POINTS, 1);
   assert.strictEqual(failure.UPLOAD_PENDING, 0);
   var saved = JSON.parse(storage.getItem(ActivityStore.ACTIVITIES_KEY))[0];
   assert.strictEqual(saved.id, id);

@@ -7,6 +7,14 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-22
+
+### Fixed
+
+- Go straight from saving to the Strava upload screen when auto-upload starts,
+  without briefly showing the local-only recap.
+- Keep the existing phone network and GPS permissions when building with newer SDKs.
+
 ## [0.9.0] - 2026-11-10
 
 - Use a soft Sand & Slate palette with darker numbers on warm backgrounds.
