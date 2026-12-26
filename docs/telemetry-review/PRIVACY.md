@@ -1,6 +1,6 @@
 # Pacelet privacy policy
 
-Notice updated 26 December 2026 · Applies to Pacelet 0.11.0 and later.
+Notice updated 26 December 2026 · Applies to Pacelet 0.13.0 and later.
 
 **Sharing is off by default.** I’m Liam Cordelle, the developer and data controller for Pacelet’s optional statistics. I use them to improve Pacelet by understanding which workouts and features people use and where recording or uploads fail. I rely on your consent to store and send these statistics. I don’t use them to assess your health, identify you or target advertising.
 
@@ -26,9 +26,11 @@ When you start and save a workout with sharing on, Pacelet first requests a shor
 
 **App use.** Pacelet counts visits to history, activity details, the button guide, splits and route screens, plus time bands for the last two. It counts app version, Android or iOS when available, motion preference and whether Strava is enabled, configured or set to upload automatically.
 
-**Reliability.** Pacelet counts GPS search outcomes, time to get a fix, interruptions, recoveries, reconnections, saves, recovery actions, TCX preparation and Strava upload results. Counting a GPS interruption reveals no coordinates.
+**Reliability.** Pacelet counts GPS search outcomes, time to get a fix, interruptions, recoveries, reconnections, saves, recovery actions, TCX preparation and Strava upload results. If recording is interrupted, Pacelet uses a local workout reference to check that sharing was on at the start and stayed on. It counts recovery decisions once per interruption, including automatic and manual resumes, saving directly and discarding. Up to 16 decisions stay on the phone until the next eligible save or until you switch sharing off. Discarding sends nothing on its own and contributes no workout measurements. Counting a GPS interruption reveals no coordinates.
 
 ## Where the data goes
+
+**Local diagnostics.** While sharing is enabled, phone settings show recent delivery statuses. You can also enable a separate log of up to 128 events covering recording, recovery, saves, Strava and statistics delivery. Logging is off by default. The log stays on the phone unless you copy and share it. It contains no timestamps, workout details, addresses or credentials. Switching logging or sharing off clears it.
 
 **On your phone.** Pacelet remembers your choice locally until you change it or clear the app’s data. To count habits across sessions, Pacelet keeps the first active month, most recent active day, week and month in UTC, streaks, milestones and running totals until you switch statistics off or clear the app data. Weekly totals use minutes and tenths of a kilometre per sport before further rounding. For up to ten recent eligible activities, Pacelet keeps a local workout reference and delivery status. Pending entries also include the time they were queued, the statistics and a random code. The phone uses these for retries for up to seven days. The local reference and queue time stay on the phone. The code is different for each workout. It does not identify your phone or account. Pacelet removes the pending statistics when delivery is confirmed or when it next runs after expiry. Turning sharing off clears pending statistics and delivery statuses immediately.
 

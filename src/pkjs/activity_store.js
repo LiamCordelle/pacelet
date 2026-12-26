@@ -351,6 +351,38 @@ function createActivityStore(options) {
       if (!sharing) { return writeJson(USAGE_COUNTERS_KEY, value, 'Usage counters', true); }
       return updateGrant('calendar', value);
     },
+    // This local reference belongs to the current sharing grant. Never infer
+    // eligibility from a draft alone, even if sharing is on when it returns.
+    startUsageActivity: function(key) {
+      return updateGrant('activeKey', key);
+    },
+    matchesUsageActivity: function(key) {
+      var grant = sharingGrant();
+      return !!(key && grant && grant.activeKey === key);
+    },
+    recordRecovery: function(key, result) {
+      var grant = sharingGrant();
+      if (!key || !grant || grant.activeKey !== key ||
+          ['resumed', 'saved', 'discarded'].indexOf(result) < 0) { return; }
+      var counts = grant.recovery || {resumed: 0, saved: 0, discarded: 0};
+      // Bound the space used in a signed batch even after repeated discards.
+      if (counts.resumed + counts.saved + counts.discarded < 16) { counts[result]++; }
+      grant.recovery = counts;
+      if (result !== 'resumed') { delete grant.activeKey; }
+      return writeJson(USAGE_KEY, grant, 'Sharing choice', true);
+    },
+    recoveryCounts: function() {
+      var grant = sharingGrant();
+      return grant && grant.recovery;
+    },
+    getDiagnosticEvents: function() {
+      var grant = sharingGrant();
+      return grant && Array.isArray(grant.events) ?
+        require('./delivery_diagnostics').recent(grant) : null;
+    },
+    setDiagnosticEvents: function(events) {
+      return updateGrant('events', events);
+    },
     historyUsed: historyUsed,
     historyMeasurements: function() {
       return getActivities().slice(0, MAX_STORED_ACTIVITIES).filter(function(a) {
@@ -370,8 +402,16 @@ function createActivityStore(options) {
       var grant = sharingGrant();
       return grant && grant.submissions || [];
     },
-    setSubmissions: function(entries) {
-      return updateGrant('submissions', entries);
+    setSubmissions: function(entries, completedKey) {
+      var grant = sharingGrant();
+      if (!grant) { return false; }
+      if (completedKey) {
+        // Consume the counts in the very same write that queues their retry.
+        delete grant.recovery;
+        if (grant.activeKey === completedKey) { delete grant.activeKey; }
+      }
+      grant.submissions = entries;
+      return writeJson(USAGE_KEY, grant, 'Sharing choice', true);
     },
     setUsageChoice: setUsageChoice,
     getSettings: getSettings,

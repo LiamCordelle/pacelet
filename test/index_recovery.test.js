@@ -696,3 +696,161 @@ run('sharing queues only after a save and Off cancels queued and in-flight batch
   sent[0].done(503);
   assert.strictEqual(timers.size,0);
 });
+
+run('local diagnostics are optional, bounded and survive a restart without exporting identifiers', function() {
+  var storage = createMemoryStorage();
+  var store = ActivityStore.createActivityStore({storage:storage,sharing:true});
+  var diagnostic = require('../src/pkjs/delivery_diagnostics');
+  var pending, timers = [];
+  var options = {sharing:true,testSender:{
+    setTimeoutFn:function(fn){timers.push(fn);return fn;},
+    clearTimeoutFn:function(){},
+    transport:function(body,permitted,done){pending=done;return {abort:function(){}};}
+  }};
+  var phone = launchRuntime(storage,options);
+  phone.ready();
+  assert.ok(!phone.config().includes('id="diagnostics"'));
+  phone.save({sharingChoice:2});
+  assert.strictEqual(store.getDiagnosticEvents(),null);
+  saveTestWorkout(phone,1);
+  timers.shift()();
+  pending(204);
+  assert.strictEqual(store.getDiagnosticEvents(),null);
+  assert.ok(phone.config().includes('1. submitted'));
+  phone.save({localDiagnostics:true});
+  for(var i=0;i<150;i++){diagnostic.record(store,'ready');}
+  diagnostic.record(store,'private-secret');
+  assert.strictEqual(store.getDiagnosticEvents().length,128);
+  assert.ok(!store.getDiagnosticEvents().includes('private-secret'));
+  var time=Date.now();
+  Date.now=function(){return time+60000;};
+  timers=[];
+  saveTestWorkout(phone,2);
+  timers.shift()();
+  pending(503);
+  phone=launchRuntime(storage,options);
+  phone.ready();
+  var text=phone.config().split('aria-label="Local diagnostics">')[1].split('</textarea>')[0];
+  assert.ok(text.includes('1. pending'));
+  assert.ok(text.includes('2. submitted'));
+  assert.ok(text.includes('Workout saved\nStatistics queued\nSending statistics\nDelivery result 503'));
+  assert.ok(!text.includes(store.getSubmissions()[0].key));
+  assert.ok(!text.includes('cycling'));
+  var entries=store.getSubmissions();
+  phone.save({localDiagnostics:false});
+  assert.strictEqual(store.getDiagnosticEvents(),null);
+  assert.deepStrictEqual(store.getSubmissions(),entries);
+  phone.save({localDiagnostics:true});
+  phone.ready();
+  phone.save({sharingChoice:1,localDiagnostics:true});
+  assert.strictEqual(store.getDiagnosticEvents(),null);
+  assert.ok(!phone.config().includes('id="diagnostics"'));
+});
+
+function recoverySession() {
+  var storage = createMemoryStorage();
+  var now = 1800000000000;
+  Date.now = function() { return now; };
+  var store = ActivityStore.createActivityStore({storage:storage, sharing:true});
+  var phone, id;
+  function launch(wait) {
+    now += 10000;
+    phone = launchRuntime(storage, {sharing:true, manualGps:!!wait, testSender:{
+      setTimeoutFn:function(){return 1;},clearTimeoutFn:function(){},
+      transport:function(){throw Error('Unexpected network');}
+    }});
+    phone.ready();
+  }
+  function send(name) {
+    var message = {ACTIVITY_ID:id};
+    message[name]=1;
+    phone.send(message);
+  }
+  launch();
+  return {
+    storage:storage, store:store, restart:launch, send:send,
+    grant:function(choice){phone.save({sharingChoice:choice});},
+    fix:function(){phone.fix(undefined,'watch');},
+    start:function(){
+      now += 10000;
+      phone.send({REQUEST_GPS:1,GPS_REQUEST_ID:5});
+      phone.send({START_ACTIVITY:1,ACTIVITY_TYPE:1});
+      id = latestMessageWith(phone.messages,'ACTIVITY_STATE',1).ACTIVITY_ID;
+      return id;
+    },
+    counts:function(){
+      var entry=store.getSubmissions()[0], counts={};
+      assert.ok(entry && entry.body.indexOf('pt-')===-1);
+      JSON.parse(entry.body).counters.forEach(function(row){
+        if(row.metric==='recovery'){counts[row.bin]=row.count;}
+      });
+      return counts;
+    }
+  };
+}
+
+run('eligible recovery survives repeated restarts, waits for GPS and queues one save', function(){
+  var f=recoverySession();
+  f.grant(2);
+  var key=f.start();
+  f.restart();
+  f.restart(true);
+  f.send('RECOVER_ACTIVITY');
+  assert.ok(!f.store.recoveryCounts());
+  f.fix();
+  assert.strictEqual(f.store.recoveryCounts().resumed,1);
+  f.restart();
+  f.send('RECOVER_ACTIVITY');
+  f.send('FINISH_ACTIVITY');
+  f.send('FINISH_ACTIVITY');
+  assert.deepStrictEqual(f.counts(),{offered:2,resumed:2});
+  assert.strictEqual(f.store.getSubmissions().length,1);
+  assert.strictEqual(f.store.getUsageCounters().lifetime,1);
+  assert.ok(!f.store.matchesUsageActivity(key));
+  assert.ok(!f.store.recoveryCounts());
+});
+
+run('saving without resuming counts the decision before the batch is queued', function(){
+  var f=recoverySession();
+  f.grant(2);
+  f.start();
+  f.restart();
+  f.send('FINISH_ACTIVITY');
+  assert.deepStrictEqual(f.counts(),{offered:1,saved:1});
+});
+
+run('discard counts survive a restart until a later eligible save, without an extra workout',function(){
+  var f=recoverySession();
+  f.grant(2);
+  f.start();
+  f.restart();
+  f.send('DISCARD_ACTIVITY');
+  assert.strictEqual(f.store.getSubmissions().length,0);
+  assert.strictEqual(f.store.getActivities().length,0);
+  f.restart();
+  f.start();
+  f.send('FINISH_ACTIVITY');
+  assert.deepStrictEqual(f.counts(),{offered:1,discarded:1});
+  assert.strictEqual(f.store.getUsageCounters().lifetime,1);
+  f.start();
+  f.send('FINISH_ACTIVITY');
+  assert.deepStrictEqual(f.counts(),{});
+});
+
+run('a restored draft cannot grant itself consent after a withdrawal, late opt-in or ID mismatch',function(){
+  ['withdraw','late','mismatch'].forEach(function(mode){
+    var f=recoverySession();
+    if(mode!=='late'){f.grant(2);}
+    f.start();
+    if(mode==='withdraw'){f.grant(1);}
+    if(mode==='mismatch'){f.store.startUsageActivity('wrong');}
+    f.grant(2);
+    f.restart();
+    f.send('RECOVER_ACTIVITY');
+    f.send('FINISH_ACTIVITY');
+    assert.strictEqual(f.store.getActivities().length,1);
+    assert.strictEqual(f.store.getSubmissions().length,0);
+    assert.strictEqual(f.store.getUsageCounters(),null);
+    assert.ok(!f.store.recoveryCounts());
+  });
+});

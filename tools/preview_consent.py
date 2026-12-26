@@ -71,7 +71,7 @@ def prepare(project, settings_only=False, store=False):
     else:
         # Only the older invitation prototype changes the reviewed settings-only notice.
         replace(project/'PRIVACY.md', [
-            ('Notice updated 26 December 2026 · Applies to Pacelet 0.11.0 and later.',
+            ('Notice updated 26 December 2026 · Applies to Pacelet 0.13.0 and later.',
              'Invitation prototype · Optional sharing'),
             ('To start sharing, choose an On option and tap Save Settings.',
              'Choose On and tap Save Settings, or answer Yes after a workout on your watch. Select More for details or No to decline. The prompting workout stays private.')

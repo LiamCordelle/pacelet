@@ -7,6 +7,14 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-26
+
+- View delivery statuses and optionally keep up to 128 local diagnostic events
+  while sharing is on. Copy the log from phone settings after a workout.
+- Keep eligible workouts in statistics across phone restarts and count recovery
+  decisions, including resuming, saving directly and discarding. Explain the
+  one-time history option after it has been used.
+
 ## [0.12.0] - 2026-12-26
 
 ### Added

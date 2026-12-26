@@ -59,12 +59,15 @@ function exercise(add, type, metres, seconds) {
 function createTelemetry(options) {
   var store = options.store;
   var delivery = options.delivery;
+  var recoveryStore = options.recoveryStore;
+  var restoredKey;
   var periodStore = options.periodStore || (delivery && delivery.periodStore) || store;
   var now = options.nowMs || Date.now;
   var searching, recording, seen, totals;
   function reset() {
     searching = null;
     recording = false;
+    restoredKey = null;
     seen = {};
     totals = {};
     if (delivery) { delivery.reset(); }
@@ -100,6 +103,27 @@ function createTelemetry(options) {
     }
   }
 
+  function begin() {
+    searching = null;
+    recording = true;
+    seen.laps = seen.route = false;
+    if (delivery && delivery.start) { delivery.start(); }
+  }
+
+  function includeRecoveryCounts() {
+    var counts = recoveryStore && recoveryStore.recoveryCounts();
+    if (!counts) { return; }
+    var outcomes = ['resumed', 'saved', 'discarded'];
+    if (!outcomes.every(function(k) { return valid(counts[k]) && counts[k] % 1 === 0; }) ||
+        counts.resumed + counts.saved + counts.discarded > 16) { return; }
+    outcomes.forEach(function(k) {
+      for (var n = 0; n < counts[k]; n++) {
+        increment('recovery', 'offered');
+        increment('recovery', k);
+      }
+    });
+  }
+
   function feature(name) {
     if (FEATURES.indexOf(name) < 0 || seen[name]) { return; }
     if ((name === 'route' || name === 'laps') && !recording) { return; }
@@ -133,11 +157,15 @@ function createTelemetry(options) {
         increment('gps', status);
       }
     }),
-    start: guarded(function() {
-      searching = null;
-      recording = true;
-      seen.laps = seen.route = false;
-      if (delivery && delivery.start) { delivery.start(); }
+    start: guarded(function(key) {
+      restoredKey = null;
+      begin();
+      if (recoveryStore) { recoveryStore.startUsageActivity(key); }
+    }),
+    restore: guarded(function(key) {
+      if (!recoveryStore || !recoveryStore.matchesUsageActivity(key)) { return; }
+      restoredKey = key;
+      begin();
     }),
     feature: guarded(feature),
     signals: guarded(function(flags) {
@@ -167,6 +195,17 @@ function createTelemetry(options) {
     outcome: guarded(function(event, result) {
       if (typeof event !== 'string' || !Object.prototype.hasOwnProperty.call(OUTCOMES, event) ||
           OUTCOMES[event].indexOf(result) < 0) { return; }
+      if (event === 'recovery' && recoveryStore) {
+        // A draft can be reopened many times before a single decision.
+        if (!restoredKey || result === 'offered') { return; }
+        recoveryStore.recordRecovery(restoredKey, result);
+        restoredKey = null;
+        if (result === 'discarded') {
+          recording = false;
+          if (delivery && delivery.discardWorkout) { delivery.discardWorkout(); }
+        }
+        return;
+      }
       if (event === 'recovery' && result === 'discarded') { recording = false; }
       increment(event, result);
     }),
@@ -190,10 +229,17 @@ function createTelemetry(options) {
     }),
     finish: guarded(function(saved, type, metres, seconds, elapsed, pauses, gaps, recoveries, activityId) {
       if (!saved) { increment('save', 'failed'); return; }
-      if (!recording) { return; }
+      if (!recording) {
+        if (options.diagnostic) { options.diagnostic('skipped'); }
+        return;
+      }
       recording = false;
       if (Periods.types.indexOf(type) < 0 ||
-          ![metres, seconds, elapsed, pauses, gaps, recoveries].every(valid)) { return; }
+          ![metres, seconds, elapsed, pauses, gaps, recoveries].every(valid)) {
+        if (options.diagnostic) { options.diagnostic('invalid'); }
+        return;
+      }
+      includeRecoveryCounts();
       increment('save', 'saved');
       exercise(increment, type, metres, seconds);
       increment('elapsed_duration', duration(elapsed), type);

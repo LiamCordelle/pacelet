@@ -19,6 +19,7 @@ function createQueue(options, batch) {
   }
   // Test builds may supply an authenticated sender. Never fall back to
   // the unsigned path if a configured transport is unavailable.
+  var diagnostic = options.diagnostic || function() {};
   var transport = options.transport;
   if (typeof transport !== 'function') { return null; }
   // The local reduced-volume pilot spaces reports and randomises their order.
@@ -89,6 +90,7 @@ function createQueue(options, batch) {
     }
     var pending = {xhr: null, watchdog: null, body: entry};
     active = pending;
+    diagnostic('sending');
 
     function finish(status, stop) {
       if (active !== pending) { return; }
@@ -96,7 +98,9 @@ function createQueue(options, batch) {
       if (pending.watchdog !== null) { cancel(pending.watchdog); }
       if (stop) { abort(pending.xhr); }
       if (!permitted()) { return; }
+      diagnostic(stop ? 'timeout' : status ? 'http' + status : 'offline');
       if (status === 401 || status === 403 || (status >= 300 && status < 400)) {
+        diagnostic('suspended');
         suspended = true;
         reset();
         return;
@@ -113,7 +117,7 @@ function createQueue(options, batch) {
       pending.xhr = transport(batch ? entry : JSON.stringify(entry.report), function() {
         return active === pending && permitted();
       }, finish);
-    } catch (ignored) { finish(0, true); }
+    } catch (ignored) { finish(0, false); }
   }
 
   function increment(metric, bin, sport) {
@@ -158,18 +162,24 @@ function createQueue(options, batch) {
       if (!candidate || entry.key === preferred) { candidate = entry; }
     }
     if (candidate) {
+      diagnostic('retry');
       queue.push(candidate.body);
       schedule(nextDelay);
     }
   }
 
   function flush(workout, key) {
-    if (!permitted()) { return; }
+    if (!permitted()) {
+      if (suspended) { diagnostic('suspended'); }
+      return;
+    }
     var body = batch.take(workout);
     if (outbox) {
-      if (!workout || !body) { return; }
+      if (!workout) { return; }
+      if (!body) { diagnostic('rejected'); return; }
       var recorded = outbox.record(key, body);
-      if (!recorded) { return; }
+      if (!recorded) { diagnostic('unqueued'); return; }
+      diagnostic('queued');
       body = recorded.body;
     }
     if (body && queue.length < (outbox ? 10 : 4)) {
@@ -199,6 +209,7 @@ function createQueue(options, batch) {
         if (bodies.length) { schedule(nextDelay); }
         return true;
       },
+      discardWorkout: function() { batch.reset(); },
       retry: retry,
       flushWorkout: function(key) { flush(true, key); },
       flushUsage: function() { flush(false); }

@@ -64,6 +64,10 @@ try {
       await click('[data-page="'+tab+'"]');
       assert.equal(await page.locator('h1').innerText(),tab);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),width+' '+tab);
+      if(tab==='Reliability'){
+        const summary=await page.locator('#content').innerText();
+        assert.ok(summary.includes('decisions per 100 saved workouts') && summary.includes('Saved directly'));
+      }
       if(tab==='Engagement')assert.equal(await page.locator('.heat tbody tr').count(),3);
       if(width===390 && tab==='Overview')await shot('mobile');
     }

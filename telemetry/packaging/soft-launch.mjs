@@ -90,6 +90,30 @@ try {
       assert.equal(again.calls.length,0);
       console.log('Ten separate history submissions accepted once, no live activity counts.');
     });
+    await withLocalWorker(config,async(mf,db)=>{
+      const first=start();
+      first.configure(2);
+      first.send({REQUEST_GPS:1,GPS_REQUEST_ID:1});
+      first.send({START_ACTIVITY:1,ACTIVITY_TYPE:1});
+      const id=first.messages.find(m=>m.ACTIVITY_STATE===1).ACTIVITY_ID;
+      const restored=exercise(js,'session',{storage:first.storage,nowMs:first.nowMs()+30000});
+      restored.send({RECOVER_ACTIVITY:1,ACTIVITY_ID:id});
+      restored.send({FINISH_ACTIVITY:1,ACTIVITY_ID:id});
+      assert.ok(restored.tick());
+      for(const [i,status] of [200,204].entries()){
+        const xhr=restored.calls[i];
+        if(i===1) assert.ok(!xhr.body.includes(id));
+        const res=await mf.dispatchFetch(xhr.url,{method:'POST',headers:xhr.headers,body:xhr.body});
+        assert.equal(res.status,status);
+        Object.assign(xhr,{status:res.status,responseURL:xhr.url,responseText:await res.text()}).onload();
+      }
+      const counts=await db.prepare("SELECT metric,bin,count FROM daily_bins WHERE metric IN ('activity','recovery')").all();
+      assert.deepEqual(new Set(counts.results),new Set([
+        {metric:'activity',bin:'running',count:1},{metric:'recovery',bin:'offered',count:1},
+        {metric:'recovery',bin:'resumed',count:1}]));
+      assert.ok(restored.open().includes('1. submitted'));
+      console.log('Recovered workout and resume accepted once after phone restart.');
+    });
     function launch(){
       const session=start();
       session.configure(2);

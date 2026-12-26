@@ -265,6 +265,15 @@ function engagement(){
 }
 function reliability(){
   const gps=bins('gps'), sync=bins('strava'), saves=bins('save'), tcx=bins('tcx');
+  const recovery=bins('recovery');
+  // An offer and its outcome describe the same interruption. Exclude offers
+  // from the denominator and keep GPS gaps separate from phone restarts.
+  const decisions={resumed:recovery.resumed||0,saved:recovery.saved||0,discarded:recovery.discarded||0};
+  const n=total(decisions), count=total(bins('activity'));
+  const frequency=count?fmt(100*n/count)+' decisions per 100 saved workouts. ':'';
+  const recoverySummary=n?frequency+fmt(percent(decisions.resumed,n))+
+    '% resumed. Includes automatic resumes. Discards arrive with a later save.':
+    'Resolved interruptions only. Discards arrive with a later save.';
   function rate(title,n,d,desc){
     return '<section class="kpi"><div class="label">'+title+'</div><strong>'+(d?fmt(percent(n||0,d))+'%':'—')+'</strong><small>'+desc+'</small></section>';
   }
@@ -272,7 +281,8 @@ function reliability(){
     rate('Strava success',sync.uploaded,(sync.uploaded||0)+(sync.failed||0),'Resolved uploads')+rate('Exports prepared',tcx.prepared,total(tcx),'TCX requests')+'</div>'+
     grid(panel('Time to GPS lock','Successful searches',bars(bins('gps_lock'),['under_5s','5_15s','15_30s','30_60s','60s_plus'])),ranking('GPS searches','gps','First outcome of each search'))+
     grid(ranking('GPS interruptions','gps_gaps','Gaps per saved workout'),ranking('GPS recoveries','gps_recoveries','Recoveries per saved workout'))+
-    grid(ranking('Strava uploads','strava','Status changes and retry requests'),ranking('Activity recovery','recovery','Offers and actions'))+
+    grid(ranking('Strava uploads','strava','Status changes and retry requests'),panel('Recording interruptions',recoverySummary,
+      bars(decisions,['resumed','saved','discarded'],colours[0],k=>({resumed:'Resumed',saved:'Saved directly',discarded:'Discarded'})[k])))+
     grid(ranking('Reconnections','connection','Connection losses followed by reconnection'),ranking('Saving activities','save','Successes and failed attempts'));
 }
 function features(){

@@ -241,14 +241,27 @@ the configuration form, so an unrelated save cannot replace a watch answer.
 
 The isolated sharing build uses `SHARING_CHOICE`, `SHARING_SIGNALS` and the
 `sharingChoice` form field. These keep delayed local preview messages separate.
-Choice values stay the same. Scope 3 stores a fresh calendar with its grant.
+Scope 3 covers the Dev prototype. Store builds use scope 4. The phone
+translates choice 3 into a one-time history import and ongoing choice 2.
+The watch never authorises the import.
 
-The phone stores a scoped opt-in or a refusal under `paceletUsageChoice` separately from Strava settings and
-activity data. The [local telemetry engine](telemetry-architecture.md) builds
-independent distributions only for opted-in installations. The optional
-`telemetry_delivery.js` sender is disabled. In Dev sharing builds, `telemetry_outbox.js`
-stores up to ten eligible submissions inside the consent grant for seven days.
-The sender receives only methods for reading and updating that list. Local
-activity keys stay on the phone. A successful Strava upload or subsequent
-save can trigger one pending retry. See [Phase 5F](telemetry-worker-plan.md#5f-retry-interrupted-submissions). Local preview permission cannot enable
-external reports. Review consent and publish the policy before transmission.
+The phone stores its opt-in under `paceletUsageChoice` separately from Strava
+and activity data. Ordinary SDK builds keep the sender disabled. The store
+build queues up to ten submissions for seven days in `telemetry_outbox.js`.
+A later save or successful Strava upload can retry one pending submission.
+
+An opted-in start stores the local activity key on the sharing grant. A phone
+restart restores eligibility only for a matching draft under the same grant.
+The key stays on the phone. Each successful recovery decision counts once,
+even if the draft was reopened repeatedly. The existing `recovery/offered`
+bin counts resolved interruptions, paired with a resume, direct save or
+discard. Manual and automatic resumes use the same watch command. Up to 16
+decisions transfer into the next eligible workout submission in the same
+write that queues it. Unresolved drafts and discards without a later save
+are absent from these counts. Dashboard rates use decisions per 100 saved
+workouts, so they can exceed 100.
+
+`delivery_diagnostics.js` formats the existing delivery statuses and up to
+128 optional, allowlisted local events. The log defaults off. Disabling it
+leaves pending submissions alone. Withdrawing sharing clears the log,
+active reference, recovery totals and outbox together.

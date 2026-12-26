@@ -1,0 +1,7 @@
+If you share usage statistics, workouts can now count after a phone restart as long as sharing stayed on. Pacelet counts whether you resumed, saved directly or discarded a recovered workout. Discarding sends nothing on its own.
+
+In phone settings, open Local diagnostics to check recent delivery statuses. You can also enable a log of the last 128 events and copy it after a workout. Logging starts off and stays on your phone. Turning off logging or sharing clears it.
+
+Sharing remains optional. The one-time history import leaves future sharing on. Statistics exclude heart rate and location data.
+
+Strava requires your own API client. Its secret and tokens stay in Pebble app settings on your phone.

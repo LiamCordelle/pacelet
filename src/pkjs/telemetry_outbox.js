@@ -69,7 +69,7 @@ function createOutbox(store, now) {
     if (!valid(encoded)) { return null; }
     var entry = {key: key, status: 'pending', created: now(), body: encoded};
     entries.unshift(entry);
-    return store.setSubmissions(entries.slice(0, LIMIT)) ? entry : null;
+    return store.setSubmissions(entries.slice(0, LIMIT), key) ? entry : null;
   }
 
   // Commit all entries and the one-time flag together before any request.

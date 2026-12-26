@@ -25,12 +25,42 @@ for(const [initial,selection] of [[0,0],[0,1],[0,2],[1,2],[2,2],[2,1],[0,3],[2,3
   assert.equal(result.usageChoice,undefined);
 }
 console.log('Sharing settings only submit an explicit change under the new key.');
+// Intercept copying locally so tests never touch the system clipboard.
+const summary='Pacelet test\n1. pending\nDelivery result 503';
+const diagnosticPage=buildConfigHtml({stravaClientSecret:'private-fixture'},[],'',2,false,
+  {enabled:false,text:summary});
+for(const copyAllowed of [true,false]){
+  let submit,selected,copied;
+  const fields={
+    settings:{addEventListener(event,fn){submit=fn;}},
+    usageChoice:{value:'2'},localDiagnostics:{checked:true},copyDiagnostics:{},
+    diagnostics:{focus(){},select(){selected=summary;}}
+  };
+  const document={getElementById:id=>fields[id]||{value:'',checked:false},
+    execCommand(cmd){assert.equal(cmd,'copy');if(!copyAllowed)throw Error();copied=selected;return true;}};
+  runInNewContext(diagnosticPage.split('<script>')[1].split('</script>')[0],{document});
+  fields.copyDiagnostics.onclick();
+  assert.equal(selected,summary);
+  assert.equal(copied,copyAllowed?summary:undefined);
+  assert.equal(document.location,undefined);
+  submit({preventDefault(){}});
+  const saved=parseResponse(document.location);
+  assert.equal(saved.localDiagnostics,true);
+  assert.equal(saved.sharingChoice,undefined);
+  assert.ok(!JSON.stringify(saved).includes('pending'));
+}
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH ||
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
 try {
   const page=await browser.newPage({javaScriptEnabled:false,offline:true});
   for(const width of [320,390]){
     await page.setViewportSize({width,height:850});
+    await page.setContent(diagnosticPage);
+    assert.equal(await page.locator('#diagnostics').inputValue(),summary);
+    assert.equal(await page.locator('#localDiagnostics').isChecked(),false);
+    await page.locator('details').filter({has:page.locator('#diagnostics')}).locator('summary').click();
+    assert.ok(await page.locator('#diagnostics').isVisible());
+    assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth));
     await page.setContent(html);
     assert.equal(await page.locator('#usageChoice').inputValue(),'0');
     const section=page.locator('fieldset').first();

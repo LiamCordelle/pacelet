@@ -279,7 +279,7 @@ function renderActivities(activities) {
   return output.join('');
 }
 
-function buildConfigHtml(settings, activities, notice, usageChoice, historyUsed) {
+function buildConfigHtml(settings, activities, notice, usageChoice, historyUsed, diagnostics) {
   if (usageChoice !== 1 && usageChoice !== 2) { usageChoice = 0; }
   settings = settings || {};
   var choiceField = require('./usage_scope').sharing ? 'sharingChoice' : 'usageChoice';
@@ -332,7 +332,7 @@ function buildConfigHtml(settings, activities, notice, usageChoice, historyUsed)
       (require('./usage_scope').settingsOnly ? '>On for future activities</option>' : '>On</option>'),
     '</select>',
     require('./usage_scope').settingsOnly ? (historyUsed ?
-      '<p>Recent activities were already considered for sharing. They won’t be imported again.</p>' :
+      '<p>You chose to include recent activities once. That option now shows as “On for future activities” while sharing is on. Your history won’t be imported again.</p>' :
       '<p>Including recent activities sends rounded statistics from up to 10 saved workouts on this phone once, as soon as you save settings. Both On options share future activities.</p>') : '',
     '<p>Choose Off to skip the watch invitation. Tap Save Settings below to apply changes.</p>',
     '<p class="notice">Local preview only. No statistics are sent. Choosing Off clears the usage counters.</p>',
@@ -381,6 +381,15 @@ function buildConfigHtml(settings, activities, notice, usageChoice, historyUsed)
     '<textarea id="stravaDescription" rows="3">' + escapeHtml(settings.stravaDescription) + '</textarea>',
     '</details>',
     '</fieldset>',
+    diagnostics ? '<fieldset><details><summary>Local diagnostics</summary>' +
+      '<p>Delivery status follows the order of Recent Activities below. No record means the outcome is unknown. Result 204 means delivery succeeded.</p>' +
+      '<textarea id="diagnostics" readonly rows="10" aria-label="Local diagnostics">' +
+      escapeHtml(diagnostics.text) + '</textarea>' +
+      '<button type="button" id="copyDiagnostics">Copy diagnostics</button>' +
+      '<p>You can also press and hold to copy. Share only this text, never the full settings page.</p>' +
+      '<label><input type="checkbox" id="localDiagnostics"' + checked(diagnostics.enabled) +
+      '> Keep a detailed log on this phone</label>' +
+      '<p>Save Settings to keep the last 128 events locally. Nothing from this log is uploaded. Turning off logging or sharing clears the log.</p></details></fieldset>' : '',
     '<button type="submit">Save Settings</button>',
     '</form>',
     '<fieldset>',
@@ -395,6 +404,10 @@ function buildConfigHtml(settings, activities, notice, usageChoice, historyUsed)
     'function value(id){return document.getElementById(id).value;}',
     'function enabled(id){return document.getElementById(id).checked;}',
     'function closeWith(data){document.location="pebblejs://close#"+encodeURIComponent(JSON.stringify(data));}',
+    diagnostics ? 'document.getElementById("copyDiagnostics").onclick=function(){' +
+      'var t=document.getElementById("diagnostics");t.focus();t.select();var ok=false;' +
+      'try{ok=document.execCommand("copy");}catch(e){}' +
+      'this.textContent=ok?"Copied":"Selected — choose Copy";};' : '',
     'document.getElementById("settings").addEventListener("submit",function(e){',
     'e.preventDefault();',
     'var data={',
@@ -416,6 +429,8 @@ function buildConfigHtml(settings, activities, notice, usageChoice, historyUsed)
     '};',
     'var usageChoice=Number(value("usageChoice"));',
     'if(usageChoice!==' + usageChoice + '){data.' + choiceField + '=usageChoice;}',
+    diagnostics ? 'if(enabled("localDiagnostics")!==' + !!diagnostics.enabled +
+      '){data.localDiagnostics=enabled("localDiagnostics");}' : '',
     'closeWith(data);',
     '});',
     '</script>',
@@ -424,9 +439,9 @@ function buildConfigHtml(settings, activities, notice, usageChoice, historyUsed)
   ].join('');
 }
 
-function buildConfigUrl(settings, activities, notice, usageChoice, historyUsed) {
+function buildConfigUrl(settings, activities, notice, usageChoice, historyUsed, diagnostics) {
   return 'data:text/html;charset=utf-8,' +
-      encodeDataHtml(buildConfigHtml(settings, activities, notice, usageChoice, historyUsed));
+      encodeDataHtml(buildConfigHtml(settings, activities, notice, usageChoice, historyUsed, diagnostics));
 }
 
 function exportFileName(activity) {

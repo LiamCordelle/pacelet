@@ -71,15 +71,23 @@ var store = ActivityStore.createActivityStore({
   log: log
 });
 
+var Diagnostics = require('./delivery_diagnostics');
+function diagnostic(code) {
+  if (sharing) { Diagnostics.record(store, code); }
+}
+
 // Only the isolated package builder supplies a transport. The ordinary
 // and consent-review builds have no endpoint or release credentials.
 var usage = Telemetry.createTelemetry({
   store: store,
   nowMs: nowMs,
+  diagnostic: diagnostic,
   periodStore: sharing ? store : null,
+  recoveryStore: sharing ? store : null,
   delivery: sharing ? TelemetryDelivery.createBatchDelivery({
     enabled: typeof usageScope.transport === 'function',
     transport: usageScope.transport,
+    diagnostic: diagnostic,
     submissionStore: {
       getSubmissions: store.getSubmissions,
       saveHistoryQueue: store.saveHistoryQueue,
@@ -99,6 +107,7 @@ var recovery;
 
 function handleRecoveryPosition(position) {
   if (recovery && recovery.tryPendingResume(position)) {
+    diagnostic('resumed');
     usage.outcome('recovery', 'resumed');
     log('Recovered activity resumed after GPS lock');
     sendActivityStateToWatch('ACTIVITY RESUMED');
@@ -124,6 +133,7 @@ recovery = ActivityRecovery.createActivityRecovery({
 });
 
 var restoredActivity = recovery.restore();
+if (restoredActivity) { usage.restore(tracker.getActiveActivity().id); }
 
 // Fold synchronous upload startup into the single FINISH acknowledgement.
 var finishingActivityId = '';
@@ -133,6 +143,8 @@ var strava = StravaService.createStravaService({
   request: StravaService.createHttpRequest(XMLHttpRequest),
   log: log,
   onActivityUpdate: function(activityId, patch) {
+    if (patch.stravaStatus === 'uploaded') { diagnostic('uploaded'); }
+    if (patch.stravaStatus === 'failed') { diagnostic('uploadFailed'); }
     usage.outcome('strava', patch.stravaStatus);
     if (patch.stravaStatus === 'uploaded') { usage.uploaded(activityId); }
     if (activityId === finishingActivityId) { return; }
@@ -202,7 +214,8 @@ function startActivity(typeValue) {
   if (!started) {
     return;
   }
-  usage.start();
+  diagnostic('start');
+  usage.start(started.id);
   recovery.recordStarted();
   gps.start();
   gps.sendActivityUpdate(true);
@@ -263,6 +276,7 @@ function resumeRecoveredActivity(activityId) {
     return;
   }
   if (result === 'resumed') {
+    diagnostic('resumed');
     usage.outcome('recovery', 'resumed');
     gps.start();
     gps.sendActivityUpdate(true);
@@ -278,6 +292,7 @@ function discardRecoveredActivity(activityId) {
     return;
   }
   if (recovery.discard(activityId)) {
+    diagnostic('discarded');
     usage.outcome('recovery', 'discarded');
     gps.stopIfIdle();
     sendActivityStateToWatch('ACTIVITY DISCARDED');
@@ -331,6 +346,7 @@ function finishActivity(activityId, pauseWindows) {
   recovery.checkpoint();
   finishedActivity = tracker.finishActivity(gps.getLatestPosition());
   saved = store.saveActivity(finishedActivity);
+  diagnostic(saved ? 'saved' : 'failed');
   recovery.recordFinished(saved);
   var diagnostics = finishedActivity.gpsDiagnostics;
   var counts = diagnostics && diagnostics.counts || {};
@@ -341,10 +357,13 @@ function finishActivity(activityId, pauseWindows) {
   var windows = finishedActivity.watchPauseWindows;
   var pauses = windows ? windows.length : counts.pause || 0;
   if (finishedActivity.paused && pauses) { pauses--; }
+  if (saved && recovered) {
+    diagnostic('savedDraft');
+    usage.outcome('recovery', 'saved');
+  }
   usage.finish(saved, finishedActivity.type, finishedActivity.summaryDistanceM,
     finishedActivity.movingTimeS, elapsed, pauses,
     counts.gap || 0, counts.recovered || 0, finishedActivity.id);
-  if (saved && recovered) { usage.outcome('recovery', 'saved'); }
   if (!saved) {
     recovery.restore();
     sendActivityStateToWatch('SAVE FAILED');
@@ -404,12 +423,14 @@ function openConfiguration(notice) {
     notice = notice || 'Pending TCX export was not found.';
   }
 
+  var summaries = store.activitySummaries();
   url = ConfigPage.buildConfigUrl(
     store.getSettings(),
-    store.activitySummaries(),
+    summaries,
     notice || '',
     store.getUsageChoice(),
-    store.historyUsed()
+    store.historyUsed(),
+    sharing ? Diagnostics.summary(store, summaries) : ''
   );
   log('Opening Pacelet config page (' + url.length + ' chars)');
   Pebble.openURL(url);
@@ -553,12 +574,17 @@ function handleConfigPayload(payload) {
       openConfiguration('Sharing is on for future activities. Recent activities could not be queued. Check phone storage and try again.');
       return;
     }
-    if (!hasSettingsPayload(payload)) {
-      sendSettingsToWatch();
+  }
+  if (sharing && store.getUsageChoice() === 2 && typeof payload.localDiagnostics === 'boolean') {
+    if (payload.localDiagnostics !== !!store.getDiagnosticEvents() &&
+        !store.setDiagnosticEvents(payload.localDiagnostics ? [] : null)) {
+      openConfiguration('Could not change local diagnostics. Check phone storage and try again.');
       return;
     }
   }
   if (!hasSettingsPayload(payload)) {
+    if (choice === 1 || choice === 2) { sendSettingsToWatch(); return; }
+    if (typeof payload.localDiagnostics === 'boolean') { return; }
     log(
       'No settings or activity action was received.'
     );
@@ -640,6 +666,8 @@ function handleAppMessage(payload) {
 
 Pebble.addEventListener('ready', function() {
   log('Pacelet ready');
+  diagnostic('ready');
+  if (restoredActivity) { diagnostic('restore'); }
   usage.ready();
   if (store.getUsageChoice() === 2) {
     var preferences = store.getSettings();
