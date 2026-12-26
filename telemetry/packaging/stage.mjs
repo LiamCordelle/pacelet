@@ -4,7 +4,7 @@ import {createHmac,createHash} from 'node:crypto';
 import {lstatSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
-import {client,identify,config} from '../operations.mjs';
+import {client,identify,config,maintenanceReady} from '../operations.mjs';
 import {checkClients,makeClients,parkedSecrets} from './releases.mjs';
 import {compilePackage} from './compile.mjs';
 import {exercise} from './engines.mjs';
@@ -36,7 +36,7 @@ async function closed(api,provisioned){
     !domains.some(d=>d.service===config.name));
   check(s.logpush===false && s.tail_consumers?.length===0 &&
     !s.observability?.enabled && !s.observability?.logs?.enabled && !s.observability?.traces?.enabled);
-  check(['15 3 * * *','*/5 * * * *'].every(c=>schedules.schedules.some(x=>x.cron===c)));
+  check(maintenanceReady(schedules.schedules.map(x=>x.cron)));
   const actual=s.bindings.filter(b=>b.type==='secret_text').map(b=>b.name).sort();
   check(JSON.stringify(actual)===JSON.stringify(provisioned?keys:[]));
   check(provisioned || s.bindings.every(b=>!keys.includes(b.name)));
@@ -88,6 +88,8 @@ async function main(){
     await closed(api,action==='verify' || action==='build-store');
   if(update){
     const s=await identify(api);
+    const schedules=await api('/workers/scripts/'+config.name+'/schedules');
+    check(maintenanceReady(schedules.schedules.map(x=>x.cron)));
     const route=await api('/workers/scripts/'+config.name+'/subdomain');
     check(route.enabled && !route.previews_enabled && s.logpush===false && s.tail_consumers?.length===0);
     check(s.bindings.some(b=>b.name==='COLLECTION_ENABLED' && b.text==='true'));

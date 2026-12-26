@@ -9,13 +9,17 @@ export const config=JSON.parse(readFileSync(existsSync(privateConfig)?privateCon
 const db=config.d1_databases[0];
 const worker='/workers/scripts/'+config.name;
 const limits={requests:100000,rowsRead:5000000,rowsWritten:100000,reports:1000,writes:40000};
+// Allow an hourly sweep plus 15 minutes of scheduling delay.
+export function maintenanceReady(crons){
+  return crons.length===2 && crons.includes('0 * * * *') && crons.includes('15 3 * * *');
+}
 export const summarySQL=`SELECT date('now') AS day,
  COALESCE((SELECT reports FROM batch_budget WHERE day=date('now')),0) AS reports,
  COALESCE((SELECT writes FROM batch_budget WHERE day=date('now')),0) AS writes,
  (SELECT COUNT(*) FROM review_days WHERE status='quarantined') AS quarantined,
  (SELECT COUNT(*) FROM review_days WHERE status='pending' AND day<date('now','-2 days')) AS overdue,
  (SELECT COUNT(*) FROM batch_receipts WHERE expiry_hour<unixepoch()/3600) AS staleReceipts,
- (SELECT COUNT(*) FROM pilot_spent WHERE expiry_minute<unixepoch()/60-15) AS staleChallenges`;
+ (SELECT COUNT(*) FROM pilot_spent WHERE expiry_minute<unixepoch()/60-75) AS staleChallenges`;
 
 export function client(){
   if(!existsSync(privateConfig) || config.name==='example-stats' ||
@@ -113,7 +117,7 @@ export async function inspect(api,now=new Date().toISOString()){
   const d=usage?.d1AnalyticsAdaptiveGroups?.[0]?.sum;
   return {mode:route.previews_enabled!==false?'unexpected':closed?'closed':live?'live':'partial',
     publicRoute:route.enabled,previews:route.previews_enabled,collectionDisabled:disabled(s),
-    maintenance:['15 3 * * *','*/5 * * * *'].every(c=>crons.includes(c)),
+    maintenance:maintenanceReady(crons),
     eu:info.jurisdiction==='eu' && info.name===db.database_name,
     logpush:s.logpush??'unknown',tails:s.tail_consumers?.length??'unknown',
     workerRequests:usage?.pacelet?.[0]?.sum?.requests??null,

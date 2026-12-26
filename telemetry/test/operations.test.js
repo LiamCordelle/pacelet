@@ -3,13 +3,21 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {timingSafeEqual,randomBytes,createHmac} from 'node:crypto';
-import {inspect,stop,warnings,summarySQL} from '../operations.mjs';
+import {inspect,stop,warnings,summarySQL,maintenanceReady} from '../operations.mjs';
 import production from '../src/production.js';
 import {batchStatements} from '../src/batch.js';
 import {examples} from '../pilot/batches.mjs';
 
 import {config as cfg} from '../operations.mjs';
 const db=cfg.d1_databases[0];
+test('production requires exactly hourly cleanup and daily retention',()=>{
+  const expected=['0 * * * *','15 3 * * *'];
+  assert.ok(maintenanceReady(expected));
+  assert.ok(maintenanceReady(JSON.parse(readFileSync('wrangler.production.example.jsonc')).triggers.crons));
+  assert.equal(maintenanceReady(expected.slice(0,1)),false);
+  assert.equal(maintenanceReady([...expected,'*/5 * * * *']),false);
+});
+
 function fixture(){
   const route={enabled:true,previews_enabled:false};
   const settings={bindings:[{name:'DB',type:'d1',database_id:db.database_id},
@@ -121,16 +129,18 @@ test('one thousand saves, quarantine, rollback and scheduled cleanup while close
   for(let i=0;i<1000;i++)save(i);
   assert.throws(()=>save(1000),/CHECK constraint/);
   const read=()=>sql.prepare(summarySQL).get();
+  sql.exec("INSERT INTO pilot_spent VALUES ('waiting',unixepoch()/60-59),('late',unixepoch()/60-76)");
+  assert.equal(read().staleChallenges,1);
   assert.equal(read().reports,1000);
   assert.equal(read().quarantined,1);
   const count=name=>sql.prepare('SELECT COUNT(*) n FROM '+name).get().n;
   assert.equal(count('batch_receipts'),1000);
   assert.equal(count('accepted_counters'),0);
   const sweep=(days,cron)=>production.scheduled({scheduledTime:now+days*day,cron},{DB:db,COLLECTION_ENABLED:'false'});
-  await sweep(1,'*/5 * * * *');
+  await sweep(1,'0 * * * *');
   assert.equal(count('pilot_spent'),0);
   assert.equal(count('batch_receipts'),1000);
-  await sweep(8,'*/5 * * * *');
+  await sweep(8,'0 * * * *');
   assert.equal(count('batch_receipts'),0);
   await sweep(30,'15 3 * * *');
   assert.equal(count('daily_bins'),0);

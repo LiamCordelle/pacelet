@@ -22,6 +22,14 @@ results before expiry. Close the route using the shutdown procedure if
 ending the pilot. Obtain approval before extending collection. A deployment
 using the closed defaults interrupts live collection.
 
+## Scheduled cleanup
+
+Production removes expired challenge hashes, submission receipts and old
+budgets on the hour. Authentication checks expiry on every request. At
+03:15 UTC the daily job also handles retention. Expect 25 scheduled runs
+per full UTC day. The monitor flags challenge hashes more than 75 minutes
+past expiry, allowing an hour between runs plus 15 minutes of delay.
+
 ## Before launch and during the first fortnight
 
 ```sh

@@ -1,6 +1,6 @@
 # Pacelet privacy policy
 
-Notice dated 24 December 2026 · Applies to Pacelet 0.11.0.
+Notice updated 26 December 2026 · Applies to Pacelet 0.11.0 and later.
 
 **Sharing is off by default.** I’m Liam Cordelle, the developer and data controller for Pacelet’s optional statistics. I use them to improve Pacelet by understanding which workouts and features people use and where recording or uploads fail. I rely on your consent to store and send these statistics. I don’t use them to assess your health, identify you or target advertising.
 
@@ -36,7 +36,7 @@ When you start and save a workout with sharing on, Pacelet first requests a shor
 
 **International transfers.** The statistics database is in the EU. Cloudflare and its service providers can process data elsewhere, including in the US. Cloudflare says it uses the EU–US Data Privacy Framework and its UK Extension for covered US transfers. For transfers requiring contractual safeguards, its data processing addendum provides for European Commission standard contractual clauses and, for UK transfers, the UK Addendum. See www.cloudflare.com/cloudflare-customer-dpa/ or use Contact Developer to request a copy of the safeguards.
 
-**Security checks.** To stop a signed request being reused, the database keeps a hash of a random challenge and its expiry minute for a few minutes. To avoid double counting retries, it keeps a hash of the random workout code and an expiry hour for about seven days. These records can link attempts for the same submission. They are stored separately from the counts.
+**Security checks.** To stop a signed request being reused, the database keeps a hash of a random challenge and its expiry minute. Challenges expire within three minutes. An hourly cleanup normally removes the hash within an hour after expiry. To avoid double counting retries, it keeps a hash of the random workout code and an expiry hour for about seven days. These records can link attempts for the same submission. They are stored separately from the counts.
 
 **Counts.** The database stores daily totals by receipt date, without your IP address or a copy of the workout submission. Small counts may still reveal individual measurements. After about four weeks, daily counts are combined or discarded. I normally keep weekly and monthly totals for the current UTC month and the previous 23 months. Weeks are dated by their Monday. To study long-term trends, I may keep anonymous totals indefinitely after reviewing whether someone could reasonably be identified. Scheduled cleanup removes all other older counts, including any with fewer than five observations. Cloudflare’s database recovery history can retain earlier versions for up to seven more days on the Free plan.
 

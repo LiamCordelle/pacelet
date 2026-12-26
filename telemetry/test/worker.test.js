@@ -358,7 +358,7 @@ test('production requires signed schema 4 and counts a retry once', async t => {
   assert.equal(await submit(data),204);
   assert.equal(await db.prepare('SELECT reports FROM batch_budget').first('reports'),1);
   const w=await worker.getWorker();
-  await w.scheduled({scheduledTime:Date.now()+9*86400000,cron:'*/5 * * * *'});
+  await w.scheduled({scheduledTime:Date.now()+9*86400000,cron:'0 * * * *'});
   assert.equal(await db.prepare('SELECT COUNT(*) n FROM batch_receipts').first('n'),0);
 });
 

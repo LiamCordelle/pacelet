@@ -73,7 +73,7 @@ flag alone cannot accept data. Delivery also needs the two secret paths,
 an issuer key, an expiry and an enabled release with separate credentials.
 Only signed schema 4 submissions are accepted. There is no stats endpoint.
 Migration 0003 adds replay reservations, daily budgets and retry receipts.
-A five-minute sweep expires temporary records. The daily job also rolls up
+An hourly sweep removes expired temporary records. The daily job also rolls up
 reviewed counts. Never deploy the unsigned local fixture as the sharing service.
 
 Run `npm run soft-launch:check` to build both app identities in a temporary
