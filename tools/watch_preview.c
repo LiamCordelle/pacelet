@@ -38,7 +38,18 @@ static void verify_motion_lifecycle(void) {
   g_pacelet.low_battery=false;g_pacelet.activity_state=ActivityStateGps;g_pacelet.gps_state=GpsStateSearching;
   s_ui.view.scene=SceneGps;s_ui.view.model.activity_state=ActivityStateGps;s_ui.view.model.gps_state=GpsStateError;
   watch_ui_mark_dirty();assert(s_ui.effect==FxOrbit);assert(s_ui.timer);
-  begin_motion(FxSave,760);watch_ui_unload();assert(!s_ui.timer);assert(!s_ui.loaded);
+  g_pacelet.activity_state=ActivityStateFinished;
+  g_pacelet.pending_command=MESSAGE_KEY_START_ACTIVITY;
+  watch_ui_mark_dirty();assert(s_ui.view.scene==SceneSaving && s_ui.effect==FxSaving);
+  g_pacelet.pending_command=MESSAGE_KEY_FINISH_ACTIVITY;
+  watch_ui_mark_dirty();assert(s_ui.view.scene==SceneSaving && s_ui.effect==FxSaving);
+  g_pacelet.pending_command=0;g_pacelet.waiting_for_invitation=true;
+  watch_ui_mark_dirty();assert(s_ui.view.scene==SceneSaved && s_ui.effect==FxSave);
+  g_pacelet.waiting_for_invitation=false;g_pacelet.overlay=OverlayInvitation;
+  watch_ui_mark_dirty();assert(s_ui.view.scene==SceneSaved && s_ui.effect==FxSheet);
+  g_pacelet.overlay=OverlayNone;
+  watch_ui_mark_dirty();assert(s_ui.view.scene==SceneRecap);
+  watch_ui_unload();assert(!s_ui.timer);assert(!s_ui.loaded);
   timer_started=timer_cancelled=0;preview_ms=0;
 }
 void lab_data_refresh(LabData*d){verify_motion_lifecycle();}
@@ -114,6 +125,19 @@ static void fixture(int index,GContext*c,int effect,int progress) {
       break;
     case 32:
       m->back_pause_armed = true;
+      break;
+    case 39:
+      m->activity_state = ActivityStateFinished;
+      m->waiting_for_invitation = true;
+      break;
+    case 38:
+      m->activity_state = ActivityStateFinished;
+      m->pending_command = MESSAGE_KEY_FINISH_ACTIVITY;
+      break;
+    case 34: case 35: case 36: case 37:
+      m->activity_state = ActivityStateFinished;
+      m->overlay = OverlayInvitation;
+      m->usage_info_page = index - 34;
       break;
     case 33:
       s_ui.button_guide_timer = (AppTimer *)&timer_storage;

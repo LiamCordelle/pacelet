@@ -1,0 +1,8 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+pacelet-dashboard*.html
+
+# Live deployment identity stays on the maintainer’s machine.
+/wrangler.production.jsonc

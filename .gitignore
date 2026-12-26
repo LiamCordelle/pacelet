@@ -7,3 +7,6 @@ __pycache__/
 *.py[cod]
 
 screenshots/emulator/
+
+# Release bundles contain recoverable deployment settings.
+*.pbw

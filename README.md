@@ -3,12 +3,33 @@
 Pacelet is a Pebble watchapp for recording outdoor activities. The watch acts
 as the controller and live dashboard, while the paired phone provides GPS.
 Optional Strava upload uses a personal-credentials model: there is no shared
-backend or hosted OAuth service, so users provide their own Strava API details
+Strava backend or hosted OAuth service, so users provide their own Strava API details
 in the Pebble configuration page.
 
 Pacelet targets `emery` exclusively. Its interface, resources, emulator
 tooling, and manual QA are designed for the Pebble Time 2's native 200x228
 display.
+
+## Privacy and optional usage statistics
+
+The [store privacy policy](docs/telemetry-review/PRIVACY.md) is also available
+offline in Pacelet settings under **Privacy & usage statistics**. Sharing is
+off by default. Choose **On for future activities** to share rounded workout
+and usage statistics via Cloudflare after future saves. **On including recent
+activities** also sends rounded exercise statistics once for up to ten workouts
+saved on the phone when you tap Save Settings. There is no watch prompt.
+Choose Off and save to clear pending statistics and stop sharing.
+
+**No heart rate or location data enters the statistics.** Cloudflare processes
+your IP address to deliver them. Recorded workouts, TCX exports and optional
+Strava uploads can contain heart rate and routes.
+
+Ordinary SDK builds use a [local-only preview](PRIVACY.md) without the store
+delivery credentials. The preview can ask on the watch. Its opt-in does not
+enable sharing in a store build.
+
+See [what gets counted](docs/telemetry-architecture.md) and
+[example counts from fictional workouts](docs/telemetry-examples.json).
 
 ## Features
 

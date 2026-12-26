@@ -1,0 +1,5 @@
+You can now share rounded statistics from up to 10 recent workouts saved on this phone. In Privacy & usage statistics, choose On including recent activities and tap Save Settings. This sends recent statistics once and enables sharing for future activities. Existing choices still cover future activities only.
+
+Sharing is off by default. Statistics exclude heart rate and location data. Cloudflare processes your IP address. Read the full policy in phone settings. Switching off clears pending statistics.
+
+Strava requires your own API client. Its secret and tokens stay in Pebble app settings on your phone.

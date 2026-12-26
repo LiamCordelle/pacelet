@@ -593,21 +593,7 @@ run('Strava service logs upload HTTP failures', function() {
     store.getActivity(activity.id).stravaError,
     'Strava upload failed: HTTP 403 - Forbidden - Strava API app inactive; check Strava API dashboard/subscription.'
   );
-  assert.strictEqual(
-    logs[0],
-    'Strava upload starting for upload-403: 1 points, scope=read activity:write'
-  );
-  assert.ok(
-    logs[1].indexOf('Strava upload request ready for upload-403: POST ') === 0
-  );
-  assert.strictEqual(
-    logs[2],
-    'Strava upload response: {"message":"Forbidden","errors":[{"resource":"Application","field":"Status","code":"Inactive"}]}'
-  );
-  assert.strictEqual(
-    logs[3],
-    'Strava upload failed: HTTP 403 - Forbidden - Strava API app inactive; check Strava API dashboard/subscription.'
-  );
+  assert.deepStrictEqual(logs, ['Strava upload starting', 'Strava HTTP 403']);
   assert.strictEqual(updates.length, 2);
   assert.strictEqual(updates[1].activityId, 'upload-403');
   assert.strictEqual(updates[1].patch.stravaStatus, 'failed');

@@ -1,0 +1,7 @@
+Pacelet now shows Saving as soon as you finish an activity, then confirms when it’s saved.
+
+Optional workout and app statistics help improve Pacelet. Sharing is off by default. Open Privacy & usage statistics in Pacelet’s phone settings to see the full policy or change your choice.
+
+If you opt in, Pacelet sends rounded workout and usage statistics via Cloudflare after future saves. Statistics exclude heart rate and location data. Cloudflare processes your IP address. A later save or successful Strava upload can retry unsent statistics for seven days. Switching off clears pending statistics.
+
+Strava requires your own API client. Its secret and tokens stay in Pebble app settings on your phone.

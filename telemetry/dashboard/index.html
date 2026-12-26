@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Pacelet · Community analytics</title>
+<style>/*style*/</style>
+</head>
+<body>
+<header><div class="wrap top">
+<div class="brand"><!--icon-->Pacelet</div>
+<nav aria-label="Dashboard"></nav>
+<div class="tag"></div>
+<button id="help" aria-label="About this dashboard" title="About this dashboard">?</button>
+</div></header>
+<main class="wrap">
+<!--review-->
+<div class="toolbar">
+<h1></h1>
+<div class="tools">
+<div class="dates"><button id="period" aria-expanded="false" aria-controls="range"></button>
+<div id="range" hidden>
+<strong>Reporting period</strong>
+<div id="presets"></div>
+<label>From<select id="from"></select></label>
+<label>Through<select id="to"></select></label>
+<button class="primary" id="apply">Apply dates</button>
+</div></div>
+<button id="csv" class="primary"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Export CSV</button>
+</div></div>
+<div id="content"></div>
+<footer><span id="note"></span><button id="explain">How counts work ↗</button></footer>
+</main>
+<dialog><button aria-label="Close" id="close">×</button><h2>How counts work</h2>
+<p id="source"></p>
+<p>Each distribution counts one measurement. Selecting a sport changes its exercise charts only. Pace, distance and duration have no shared workout ID. Wider bands group rounded values. For example, 4–&lt;6 km includes 4 km and 5 km.</p>
+<p>Heatmaps count pairs of measurements. Monthly cells with fewer than five observations are omitted from the preview and remote exports, even in longer ranges. Visible cells may therefore sum to less than the individual charts. Five observations can come from one contributor.</p>
+<p>Months use UTC receipt dates. Weekly figures use the Monday of the reporting week. Completed periods appear when the app next runs. The comparison uses an equally long preceding range when available.</p>
+<p>Active installs are participating installations with a saved activity. The active install average includes months with reports. Activities per active install divides saves by the sum of monthly active installs. Reinstalls and missing reports can change these estimates.</p>
+<p>GPS lock rate includes cancelled searches. Upload success uses uploaded and failed outcomes only. A prepared export does not confirm that the file was saved.</p>
+<p>No heart rate, location, route, account or device identifiers are included. Exports contain aggregate bins for the selected dates across all sections.</p>
+<small>Sport icons from Material Symbols Rounded © Google LLC, Apache License 2.0.</small>
+</dialog>
+<div id="tip" hidden></div>
+<script>/*data*/
+/*app*/</script>
+</body></html>

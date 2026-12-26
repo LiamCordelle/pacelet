@@ -7,6 +7,34 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-24
+
+### Added
+
+- Choose **On including recent activities** in phone settings to share rounded
+  statistics once from up to ten recent workouts. Existing opt-ins continue
+  to cover future saves only. Imported workouts are counted separately from
+  new activity and never contribute to streaks or current activity trends.
+
+## [0.10.0] - 2026-12-24
+
+### Added
+
+- Share optional workout and app statistics from phone settings. Sharing
+  starts off, with no automatic watch invitation in the store build.
+  Read the policy offline before deciding. Statistics exclude heart rate
+  and location data. Cloudflare processes IP addresses for delivery.
+- Retry interrupted submissions after a later save or successful Strava upload
+  for up to seven days. Turning sharing off clears pending statistics.
+- Show Saving immediately after finishing an activity, followed by confirmation.
+- Add a signed receiver, private dashboard, retention review and shutdown
+  controls. Local SDK builds keep the preview separate from store sharing.
+
+### Changed
+
+- Keep raw Strava responses, activity references and parser errors out of
+  the relevant phone diagnostic messages.
+
 ## [0.9.1] - 2026-12-22
 
 ### Fixed

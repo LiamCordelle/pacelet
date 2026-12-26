@@ -1,0 +1,34 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "pacelet-auth-pilot",
+  "main": "pilot/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "vars": {
+    "PILOT_ENABLED": "false",
+    "COHORT": "synthetic-1",
+    "PILOT_HOST": "pacelet-auth-pilot.invalid"
+  },
+  "ratelimits": [
+    {
+      "name": "REPORT_LIMIT",
+      "namespace_id": "817125",
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pacelet-auth-pilot-eu",
+      "database_id": "e7d589a3-de2b-42ca-9ca1-5cc0aa290cea",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

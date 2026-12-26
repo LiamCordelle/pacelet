@@ -279,8 +279,10 @@ function renderActivities(activities) {
   return output.join('');
 }
 
-function buildConfigHtml(settings, activities, notice) {
+function buildConfigHtml(settings, activities, notice, usageChoice, historyUsed) {
+  if (usageChoice !== 1 && usageChoice !== 2) { usageChoice = 0; }
   settings = settings || {};
+  var choiceField = require('./usage_scope').sharing ? 'sharingChoice' : 'usageChoice';
   var settingsJson = JSON.stringify(settings || {});
   var activitiesJson = JSON.stringify(activities || []);
   var noticeHtml = notice ?
@@ -296,7 +298,8 @@ function buildConfigHtml(settings, activities, notice) {
     'body{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;margin:0;background:#f5fbfa;color:#005555;}',
     'main{max-width:560px;margin:0 auto;padding:20px;}',
     'h1{font-size:24px;margin:0 0 16px;}',
-    'fieldset{border:1px solid #ccdede;border-radius:8px;margin:0 0 16px;padding:14px;}',
+    'fieldset{min-width:0;overflow-wrap:anywhere;border:1px solid #ccdede;border-radius:8px;margin:0 0 16px;padding:14px;}',
+    'summary{cursor:pointer;font-weight:700;padding:10px 0;}details h3{font-size:16px;margin:18px 0 4px;}',
     'legend{color:#007f7f;font-weight:700;padding:0 6px;}',
     'label{display:block;margin:13px 0 5px;color:#555555;font-size:13px;}',
     'input,textarea,select{box-sizing:border-box;width:100%;font-size:16px;border:1px solid #aacccc;border-radius:6px;background:#ffffff;color:#005555;padding:10px;}',
@@ -315,8 +318,28 @@ function buildConfigHtml(settings, activities, notice) {
     '<main>',
     '<h1>Pacelet</h1>',
     noticeHtml,
-    '<p>Pacelet has no shared Strava backend. Each user supplies their own Strava API app credentials, which are stored in Pebble app settings on this phone. Never share the client secret or tokens.</p>',
     '<form id="settings">',
+    '<fieldset>',
+    '<legend>Privacy &amp; usage statistics</legend>',
+    '<p><strong>No heart rate. No location data.</strong> Usage statistics exclude all health readings, steps, routes, coordinates, altitude, GPS accuracy and location information.</p>',
+    '<label for="usageChoice">Count exercise and app usage on this phone</label>',
+    '<select id="usageChoice">',
+    usageChoice === 0 ? '<option value="0" selected disabled>Off · Ask me on my watch</option>' : '',
+    '<option value="1"' + (usageChoice === 1 ? ' selected' : '') + '>Off</option>',
+    require('./usage_scope').settingsOnly && !historyUsed ?
+      '<option value="3">On including recent activities</option>' : '',
+    '<option value="2"' + (usageChoice === 2 ? ' selected' : '') +
+      (require('./usage_scope').settingsOnly ? '>On for future activities</option>' : '>On</option>'),
+    '</select>',
+    require('./usage_scope').settingsOnly ? (historyUsed ?
+      '<p>Recent activities were already considered for sharing. They won’t be imported again.</p>' :
+      '<p>Including recent activities sends rounded statistics from up to 10 saved workouts on this phone once, as soon as you save settings. Both On options share future activities.</p>') : '',
+    '<p>Choose Off to skip the watch invitation. Tap Save Settings below to apply changes.</p>',
+    '<p class="notice">Local preview only. No statistics are sent. Choosing Off clears the usage counters.</p>',
+    '<details><summary>Privacy policy and what we count</summary>',
+    require('./privacy.json').html,
+    '</details>',
+    '</fieldset>',
     '<fieldset>',
     '<legend>Motion</legend>',
     '<label for="motionMode">Watch animations</label>',
@@ -334,6 +357,7 @@ function buildConfigHtml(settings, activities, notice) {
     '</fieldset>',
     '<fieldset>',
     '<legend>Strava</legend>',
+    '<p>Pacelet has no shared Strava backend. Each user supplies their own Strava API app credentials, which are stored in Pebble app settings on this phone. Never share the client secret or tokens.</p>',
     '<details><summary>Personal Strava setup</summary>',
     '<label class="check"><input id="stravaEnabled" type="checkbox"' + checked(settings.stravaEnabled) + '> Enable Strava</label>',
     '<label class="check"><input id="stravaAutoUpload" type="checkbox"' + checked(settings.stravaAutoUpload) + '> Upload when an activity is saved</label>',
@@ -390,6 +414,8 @@ function buildConfigHtml(settings, activities, notice) {
     'stravaScope:value("stravaScope"),',
     'stravaDescription:value("stravaDescription")',
     '};',
+    'var usageChoice=Number(value("usageChoice"));',
+    'if(usageChoice!==' + usageChoice + '){data.' + choiceField + '=usageChoice;}',
     'closeWith(data);',
     '});',
     '</script>',
@@ -398,9 +424,9 @@ function buildConfigHtml(settings, activities, notice) {
   ].join('');
 }
 
-function buildConfigUrl(settings, activities, notice) {
+function buildConfigUrl(settings, activities, notice, usageChoice, historyUsed) {
   return 'data:text/html;charset=utf-8,' +
-      encodeDataHtml(buildConfigHtml(settings, activities, notice));
+      encodeDataHtml(buildConfigHtml(settings, activities, notice, usageChoice, historyUsed));
 }
 
 function exportFileName(activity) {

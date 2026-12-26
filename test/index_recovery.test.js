@@ -56,7 +56,7 @@ function launchRuntime(storage, options) {
   };
 
   global.localStorage = storage;
-  global.navigator = {
+  var mockNavigator = {
     geolocation: {
       watchPosition: function(success) {
         this.watchSuccess = success;
@@ -73,6 +73,8 @@ function launchRuntime(storage, options) {
       }
     }
   };
+  // Node 24 exposes navigator through a getter.
+  Object.defineProperty(global, 'navigator', { configurable: true, value: mockNavigator });
   global.XMLHttpRequest = options.XMLHttpRequest || function() {};
   global.setInterval = function() { return 12; };
   global.clearInterval = function() {};
@@ -90,14 +92,50 @@ function launchRuntime(storage, options) {
         success();
       }
     },
-    openURL: function() {}
+    openURL: function(url) { options.url = url; }
   };
 
   delete require.cache[require.resolve('../src/pkjs/index')];
-  require('../src/pkjs/index');
+  var telemetry = require('../src/pkjs/telemetry');
+  var create = telemetry.createTelemetry;
+  var usage;
+  var scope = require('../src/pkjs/usage_scope');
+  var queue = require('../src/pkjs/telemetry_delivery');
+  var createBatch = queue.createBatchDelivery;
+  var originalScope = scope.sharing;
+  try {
+    scope.sharing = options.sharing === true;
+    if (options.testSender) {
+      queue.createBatchDelivery = function(config) {
+        assert.strictEqual(config.enabled, false);
+        return createBatch(Object.assign({}, config, options.testSender, {enabled:true}));
+      };
+    }
+    telemetry.createTelemetry = function(config) {
+      usage = create(config);
+      return usage;
+    };
+    require('../src/pkjs/index');
+  } finally {
+    scope.sharing = originalScope;
+    queue.createBatchDelivery = createBatch;
+    telemetry.createTelemetry = create;
+  }
 
   return {
     messages: messages,
+    reports: function() { return usage.snapshot() || []; },
+    bins: function(metric) {
+      var row = (usage.snapshot() || []).filter(function(r) { return r.metric === metric; })[0];
+      return row ? row.bins : {};
+    },
+    config: function() {
+      listeners.showConfiguration();
+      return decodeURIComponent(options.url);
+    },
+    save: function(payload) {
+      listeners.webviewclosed({ response: encodeURIComponent(JSON.stringify(payload)) });
+    },
     retryNext: function() { timers.shift()(); },
     fix: function(timestamp, source) {
       // Match the phone bridge, whose successful callbacks contain only coords.
@@ -267,6 +305,7 @@ run('runtime retries failed state sends in order before newer upload state',func
 run('runtime echoes pause snapshots, makes target states idempotent, and protects session IDs',function(){
   var clock=1800000000000;Date.now=function(){return clock;};
   var runtime=launchRuntime(createMemoryStorage());runtime.ready();
+  runtime.send({USAGE_CHOICE:2});
   runtime.send({REQUEST_GPS:1});runtime.send({START_ACTIVITY:1,ACTIVITY_TYPE:1});
   var started=latestMessageWith(runtime.messages,'ACTIVITY_STATE',1);
   clock+=15000;
@@ -284,6 +323,11 @@ run('runtime echoes pause snapshots, makes target states idempotent, and protect
   assert.strictEqual(runtime.messages[runtime.messages.length-1].PAUSE_WINDOWS,undefined);
   runtime.send({PAUSE_ACTIVITY:1,ACTIVITY_ID:'wrong',PAUSE_WINDOWS:paused});
   assert.strictEqual(runtime.messages[runtime.messages.length-1].RECOVERY_MESSAGE,'SESSION CHANGED');
+  var terminal = packet(clock, 0);
+  clock += 45000;
+  runtime.send({FINISH_ACTIVITY:1,ACTIVITY_ID:started.ACTIVITY_ID,PAUSE_WINDOWS:terminal});
+  assert.deepStrictEqual(runtime.bins('pauses'), {'1': 1});
+  assert.deepStrictEqual(runtime.bins('paused_percent'), {'35': 1});
 });
 
 run('a new GPS search rejects cached fixes and stale callbacks', function() {
@@ -344,6 +388,7 @@ run('finish acknowledges a saved activity with its current Strava state in one m
     requests.push(this);
   };
   var runtime = launchRuntime(storage, { XMLHttpRequest: PendingRequest });
+  runtime.send({ USAGE_CHOICE: 2 });
   runtime.ready();
   runtime.send({ REQUEST_GPS: 1, GPS_REQUEST_ID: 1 });
   runtime.send({ START_ACTIVITY: 1, ACTIVITY_TYPE: 1 });
@@ -377,6 +422,8 @@ run('finish acknowledges a saved activity with its current Strava state in one m
   requests[1].status = 200;
   requests[1].responseText = JSON.stringify({activity_id: 123});
   requests[1].onload();
+  assert.deepStrictEqual(runtime.bins('strava'), {uploading: 1, uploaded: 1});
+  assert.deepStrictEqual(runtime.bins('activity'), {running: 1});
   assert.strictEqual(latestMessageWith(runtime.messages, 'STRAVA_STATUS', 4)
     .UPLOAD_PENDING, 0);
 });
@@ -409,4 +456,242 @@ run('an offline Strava upload reports failure and keeps the saved activity', fun
   assert.strictEqual(saved.stravaError, 'Network error');
   var history = latestMessageWith(runtime.messages, 'HISTORY_ITEMS');
   assert.strictEqual(history.HISTORY_ITEMS.split(',').pop(), '5');
+});
+
+run('usage invitations persist once and delayed watch replies respect phone edits', function() {
+  var storage = createMemoryStorage();
+  var runtime = launchRuntime(storage);
+  var settings = JSON.stringify({motionMode: 2, stravaRefreshToken: 'test'});
+  storage.setItem(ActivityStore.SETTINGS_KEY, settings);
+  runtime.ready();
+  assert.strictEqual(runtime.messages[0].USAGE_CHOICE, 0);
+  runtime.send({USAGE_CHOICE: '2'});
+  assert.strictEqual(runtime.messages.length, 2);
+  runtime.send({USAGE_CHOICE: 2});
+  assert.deepStrictEqual(runtime.messages.pop(), {USAGE_CHOICE: 2});
+  assert.strictEqual(storage.getItem(ActivityStore.SETTINGS_KEY), settings);
+  runtime = launchRuntime(storage);
+  assert.ok(runtime.config().includes('value="2" selected>On'));
+  runtime.save({usageChoice: 1});
+  assert.strictEqual(runtime.messages.pop().USAGE_CHOICE, 1);
+  runtime.send({USAGE_CHOICE: 2});
+  assert.deepStrictEqual(runtime.messages.pop(), {USAGE_CHOICE: 1});
+  runtime.save({motionMode: 1});
+  assert.strictEqual(runtime.messages.pop().USAGE_CHOICE, 1);
+  runtime = launchRuntime(storage);
+  runtime.send({REQUEST_SETTINGS: 1, REQUEST_ACTIVITY_STATE: 1});
+  assert.strictEqual(runtime.messages[0].USAGE_CHOICE, 1);
+  runtime.save({usageChoice: 2});
+  runtime.send({USAGE_CHOICE: 1});
+  assert.deepStrictEqual(runtime.messages.pop(), {USAGE_CHOICE: 2});
+});
+
+run('usage opt-in is not acknowledged when phone storage fails', function() {
+  var storage = createMemoryStorage();
+  var runtime = launchRuntime(storage);
+  storage.setItem = function() { throw new Error('quota'); };
+  runtime.send({USAGE_CHOICE: 2});
+  assert.deepStrictEqual(runtime.messages.pop(), {USAGE_CHOICE: 0});
+  assert.ok(runtime.config().includes('Ask me on my watch'));
+});
+
+run('unreadable phone preferences cannot be overwritten by a watch retry', function() {
+  var storage = createMemoryStorage();
+  var runtime = launchRuntime(storage);
+  runtime.save({usageChoice: 1});
+  var get = storage.getItem;
+  storage.getItem = function() { throw new Error('read failed'); };
+  runtime.send({USAGE_CHOICE: 2});
+  storage.getItem = get;
+  runtime.send({REQUEST_SETTINGS: 1});
+  assert.strictEqual(runtime.messages.pop().USAGE_CHOICE, 1);
+});
+
+run('local telemetry uses the current search, counts a workout once and makes no network calls', function() {
+  var storage = createMemoryStorage();
+  var requests = 0;
+  var runtime = launchRuntime(storage, {
+    manualGps: true, XMLHttpRequest: function() { requests++; }
+  });
+  runtime.ready();
+  runtime.send({ REQUEST_HISTORY: 1 });
+  assert.deepStrictEqual(runtime.reports(), []);
+  runtime.send({ USAGE_CHOICE: 2 });
+  runtime.send({ REQUEST_GPS: 1, GPS_REQUEST_ID: 41 });
+  runtime.send({ CANCEL_GPS_SEARCH: 1, GPS_REQUEST_ID: 41 });
+  runtime.send({ REQUEST_GPS: 1, GPS_REQUEST_ID: 42 });
+  runtime.send({ CANCEL_GPS_SEARCH: 1, GPS_REQUEST_ID: 41 });
+  runtime.fix();
+  runtime.send({ START_ACTIVITY: 1, ACTIVITY_TYPE: 2 });
+  var id = latestMessageWith(runtime.messages, 'ACTIVITY_STATE', 1).ACTIVITY_ID;
+  runtime.send({ REQUEST_ROUTE: 1, ACTIVITY_ID: id });
+  runtime.send({ HR_BPM: 144 });
+  runtime.send({ PAUSE_ACTIVITY: 1, ACTIVITY_ID: id });
+  runtime.send({ FINISH_ACTIVITY: 1, ACTIVITY_ID: id });
+  runtime.send({ FINISH_ACTIVITY: 1, ACTIVITY_ID: id });
+  runtime.send({ REQUEST_HISTORY: 1 });
+  runtime.send({ REQUEST_HISTORY: 1 });
+  runtime.send({ EXPORT_HISTORY_TCX: 1, HISTORY_SELECTED_INDEX: 0 });
+  assert.deepStrictEqual(runtime.bins('gps'), {cancelled: 1, locked: 1});
+  assert.deepStrictEqual(runtime.bins('activity'), {cycling: 1});
+  assert.deepStrictEqual(runtime.bins('feature'), {history: 1, route: 1});
+  assert.deepStrictEqual(runtime.bins('tcx'), {prepared: 1});
+  assert.deepStrictEqual(runtime.bins('pauses'), {'0': 1});
+  assert.strictEqual(JSON.stringify(runtime.reports()).indexOf(id), -1);
+  assert.strictEqual(requests, 0);
+  runtime.save({ usageChoice: 1 });
+  assert.strictEqual(ActivityStore.createActivityStore({storage:storage}).getUsageCounters(), null);
+});
+
+run('switching off and back on cannot backfill the current activity', function() {
+  var runtime = launchRuntime(createMemoryStorage(), {});
+  runtime.send({ USAGE_CHOICE: 2 });
+  runtime.send({ REQUEST_GPS: 1, GPS_REQUEST_ID: 1 });
+  runtime.send({ START_ACTIVITY: 1, ACTIVITY_TYPE: 1 });
+  runtime.save({usageChoice: 1});
+  runtime.save({usageChoice: 2});
+  runtime.send({ FINISH_ACTIVITY: 1 });
+  assert.deepStrictEqual(runtime.reports(), []);
+});
+
+run('recovery reports the new action without rebuilding statistics from a saved draft', function() {
+  ['resumed', 'saved', 'discarded'].forEach(function(action) {
+    var storage = createMemoryStorage();
+    var first = launchRuntime(storage);
+    first.send({REQUEST_GPS: 1, GPS_REQUEST_ID: 5});
+    first.send({START_ACTIVITY: 1, ACTIVITY_TYPE: 0});
+    var id = latestMessageWith(first.messages, 'ACTIVITY_STATE', 1).ACTIVITY_ID;
+    var runtime = launchRuntime(storage);
+    runtime.ready();
+    runtime.save({usageChoice: 2});
+    if (action === 'resumed') { runtime.send({RECOVER_ACTIVITY: 1, ACTIVITY_ID: id}); }
+    if (action === 'discarded') {
+      runtime.send({DISCARD_ACTIVITY: 1, ACTIVITY_ID: id});
+    } else {
+      runtime.send({FINISH_ACTIVITY: 1, ACTIVITY_ID: id});
+    }
+    assert.strictEqual(runtime.bins('recovery')[action], 1);
+    assert.deepStrictEqual(runtime.bins('activity'), {});
+    assert.strictEqual(ActivityStore.createActivityStore({storage: storage}).getUsageCounters(), null);
+  });
+});
+
+function saveTestWorkout(runtime, type) {
+  runtime.send({REQUEST_GPS:1, GPS_REQUEST_ID:1});
+  runtime.send({START_ACTIVITY:1, ACTIVITY_TYPE:type});
+  var id = latestMessageWith(runtime.messages, 'ACTIVITY_STATE', 1).ACTIVITY_ID;
+  runtime.send({FINISH_ACTIVITY:1, ACTIVITY_ID:id});
+}
+
+run('sharing requires a new watch or phone decision and never imports the preview calendar', function() {
+  var storage = createMemoryStorage();
+  var preview = ActivityStore.createActivityStore({storage:storage});
+  var sharing = ActivityStore.createActivityStore({storage:storage, sharing:true});
+  preview.setUsageChoice(2);
+  preview.setUsageCounters({schema:2, lifetime:49, today:3});
+  var requests = 0;
+  var runtime = launchRuntime(storage, {sharing:true, XMLHttpRequest:function(){requests++;}});
+  runtime.ready();
+  assert.strictEqual(runtime.messages[0].SHARING_CHOICE, 0);
+  assert.strictEqual(runtime.messages[0].USAGE_CHOICE, undefined);
+  runtime.send({USAGE_CHOICE:2});
+  runtime.save({usageChoice:2});
+  saveTestWorkout(runtime, 0);
+  assert.deepStrictEqual(runtime.reports(), []);
+  assert.strictEqual(sharing.getUsageCounters(), null);
+  runtime.send({SHARING_CHOICE:2});
+  assert.deepStrictEqual(runtime.messages.pop(), {SHARING_CHOICE:2});
+  assert.strictEqual(preview.getUsageChoice(), 0);
+  assert.strictEqual(preview.getUsageCounters(), null);
+  runtime.send({USAGE_SIGNALS:8});
+  assert.deepStrictEqual(runtime.reports(), []);
+  runtime.send({SHARING_SIGNALS:8});
+  assert.deepStrictEqual(runtime.bins('connection'), {reconnected:1});
+  saveTestWorkout(runtime, 1);
+  assert.deepStrictEqual(runtime.bins('first_sport'), {running:1});
+  assert.strictEqual(sharing.getUsageCounters().lifetime, 1);
+  runtime = launchRuntime(storage, {sharing:true, XMLHttpRequest:function(){requests++;}});
+  runtime.ready();
+  assert.strictEqual(runtime.messages[0].SHARING_CHOICE, 2);
+  saveTestWorkout(runtime, 2);
+  assert.strictEqual(sharing.getUsageCounters().lifetime, 2);
+  assert.deepStrictEqual(runtime.bins('weekly_active'), {});
+  assert.strictEqual(requests, 0);
+  var history = storage.getItem(ActivityStore.ACTIVITIES_KEY);
+  assert.ok(history);
+  runtime.save({sharingChoice:1});
+  assert.strictEqual(storage.getItem(ActivityStore.ACTIVITIES_KEY), history);
+  assert.strictEqual(sharing.getUsageCounters(), null);
+  assert.deepStrictEqual(runtime.reports(), []);
+  runtime.send({SHARING_CHOICE:2});
+  assert.deepStrictEqual(runtime.messages.pop(), {SHARING_CHOICE:1});
+  runtime.save({sharingChoice:2});
+  assert.strictEqual(sharing.getUsageCounters(), null);
+});
+
+run('sharing honours preview refusals, storage failure and withdrawal mid-workout', function() {
+  var storage = createMemoryStorage();
+  ActivityStore.createActivityStore({storage:storage}).setUsageChoice(1);
+  var runtime = launchRuntime(storage,{sharing:true});
+  runtime.send({SHARING_CHOICE:2});
+  assert.deepStrictEqual(runtime.messages.pop(), {SHARING_CHOICE:1});
+  runtime.send({REQUEST_GPS:1, GPS_REQUEST_ID:1});
+  runtime.send({START_ACTIVITY:1, ACTIVITY_TYPE:0});
+  runtime.save({sharingChoice:2});
+  runtime.send({FINISH_ACTIVITY:1});
+  assert.deepStrictEqual(runtime.bins('activity'), {});
+  runtime.send({REQUEST_GPS:1, GPS_REQUEST_ID:2});
+  runtime.send({START_ACTIVITY:1, ACTIVITY_TYPE:1});
+  runtime.save({sharingChoice:1});
+  runtime.save({sharingChoice:2});
+  runtime.send({FINISH_ACTIVITY:1});
+  assert.deepStrictEqual(runtime.bins('activity'), {});
+  storage.setItem = storage.removeItem = function() { throw Error('unavailable'); };
+  runtime.save({sharingChoice:1});
+  runtime.send({REQUEST_HISTORY:1});
+  assert.deepStrictEqual(runtime.reports(), []);
+  runtime.send({REQUEST_SETTINGS:1});
+  assert.strictEqual(runtime.messages.pop().SHARING_CHOICE, 1);
+});
+
+run('sharing queues only after a save and Off cancels queued and in-flight batches', function() {
+  var storage = createMemoryStorage(), timers = new Map(), sent = [], aborted = 0;
+  var sender = {
+    setTimeoutFn:function(fn,ms){timers.set(fn,ms);return fn;},
+    clearTimeoutFn:function(fn){timers.delete(fn);},
+    transport:function(body,permitted,done){
+      sent.push({body:JSON.parse(body),permitted:permitted,done:done});
+      return {abort:function(){aborted++;}};
+    }
+  };
+  function tick(){
+    var fn=timers.keys().next().value;
+    assert.strictEqual(timers.get(fn),0);
+    timers.delete(fn);
+    fn();
+  }
+  var runtime = launchRuntime(storage,{sharing:true,testSender:sender});
+  runtime.ready();
+  saveTestWorkout(runtime,0);
+  runtime.send({SHARING_CHOICE:2});
+  runtime.send({REQUEST_HISTORY:1});
+  assert.strictEqual(timers.size,0);
+  saveTestWorkout(runtime,1);
+  assert.strictEqual(timers.size,1);
+  runtime.save({sharingChoice:1});
+  assert.strictEqual(timers.size,0);
+  runtime.save({sharingChoice:2});
+  saveTestWorkout(runtime,2);
+  tick();
+  assert.strictEqual(sent.length,1);
+  assert.ok(sent[0].permitted());
+  var rows=sent[0].body.counters;
+  assert.ok(rows.some(function(r){return r.metric==='first_sport' && r.bin==='cycling';}));
+  assert.ok(!rows.some(function(r){return r.metric==='feature';}));
+  runtime.save({sharingChoice:1});
+  runtime.save({sharingChoice:2});
+  assert.strictEqual(aborted,1);
+  assert.strictEqual(sent[0].permitted(),false);
+  sent[0].done(503);
+  assert.strictEqual(timers.size,0);
 });

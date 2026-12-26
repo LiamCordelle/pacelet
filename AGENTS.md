@@ -296,6 +296,51 @@ The phone runtime passes `appInfo.uuid` to localStorage on both
 [Android](https://github.com/coredevices/mobileapp/blob/master/libpebble3/src/androidMain/kotlin/io/rebble/libpebblecommon/js/WebViewJsRunner.kt)
 and [iOS](https://github.com/coredevices/mobileapp/blob/master/libpebble3/src/iosMain/kotlin/io/rebble/libpebblecommon/js/JavascriptCoreJsRunner.kt).
 
+## Parallel sessions and worktrees
+
+- Prefer one Git worktree and one branch per concurrent session. Use the
+  session's native worktree option when available. Otherwise inspect
+  `git worktree list` and `git status --short --branch`, then create a sibling
+  checkout from the agreed base, for example
+  `git worktree add -b codex/my-task ../pacelet-my-task origin/main`
+  after fetching. A new worktree starts from a commit. Uncommitted edits in
+  another checkout stay there.
+- Keep builds, installed dependencies, test output and temporary files in
+  that session's worktree or its own temporary directory. Use fixture
+  configurations for tests. Keep private deployment files in the release
+  checkout. Coordinate access to the shared emulator, phone, Cloudflare
+  deployment and store with other sessions.
+- Commit only the session's changes. Give the integration session the branch
+  and commit ID to merge or cherry-pick. Coordinate version and changelog
+  edits before release. Never stash, restore or discard another session's
+  edits. Remove only your own clean worktree after integration.
+
+## Commit, push and publish
+
+- Treat an authorised store release as including publication of the matching
+  public source on GitHub. A request to commit or push alone does not authorise
+  a store release or production deployment.
+- Integrate the intended changes, update the version and dated changelog,
+  and prepare release notes. Run `npm test` and the relevant build and
+  telemetry tests. Review the staged file list, diff and
+  `git diff --cached --check`. In the private release checkout run
+  `npm run public:check` from `telemetry/` against the working tree and index.
+  Exclude production hostnames, credentials, private configs, PBWs and
+  downloaded data from Git and GitHub assets.
+- Commit with a Conventional Commit message. Build the store package from
+  the clean release commit using the private store packaging workflow.
+  Check the production UUID, version, Emery target, privacy notice and
+  archive checksum. Keep the checksum and commit ID together privately.
+- Push the release commit to the agreed branch and an annotated
+  `v<version>` tag pointing at that exact commit. Verify both remote refs
+  before publishing the verified PBW. Never force-push or move an existing
+  release tag. If a step fails, report which steps succeeded and resume
+  from the verified state to avoid duplicate uploads.
+- Verify the public store version and matching GitHub tag after publication.
+  Keep later service-only changes separate from the tagged app snapshot.
+  Record any difference between the deployed service and the notice embedded
+  in the released app for the next store update.
+
 ## Development Guidance
 
 - Use Conventional Commits for all future commits, for example
@@ -324,6 +369,10 @@ and [iOS](https://github.com/coredevices/mobileapp/blob/master/libpebble3/src/io
 - Commit regenerated mock screenshots in `screenshots/` when they document an
   intentional UI change. Do not commit real emulator captures from
   `screenshots/emulator/`.
+- Always close the emulator when finished, including after failed or interrupted
+  runs. Use `pebble kill --force` and verify that the Pebble emulator and pypkjs
+  have stopped before handing back to the user. This includes manual GPS runs.
+  Leave it open only if the user explicitly requests a live session.
 - The manual emulator GPS harness deliberately kills existing emulators by
   default so the `pypkjs` shim is loaded. Use `--reuse-emulator` only when you
   know the existing phone runtime already has the shim.

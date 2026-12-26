@@ -17,6 +17,7 @@ static void select_click_handler(ClickRecognizerRef recognizer,
 static void select_hold_handler(ClickRecognizerRef recognizer, void *context) {
   activity_controller_cancel_back_pause();
   light_enable_interaction();
+  watch_services_note_usage(UsageGuide);
   watch_ui_show_button_guide();
 }
 

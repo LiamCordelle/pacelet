@@ -36,18 +36,6 @@ function stravaHttpError(prefix, response, json) {
       (detail ? ' - ' + detail : '');
 }
 
-function responseSnippet(text) {
-  text = String(text || '').replace(/\s+/g, ' ');
-  if (text.length > 180) {
-    return text.slice(0, 177) + '...';
-  }
-  return text;
-}
-
-function activityPointCount(activity) {
-  return activity && activity.points ? activity.points.length : 0;
-}
-
 function isInactiveApplicationError(json) {
   var firstError;
   json = json || {};
@@ -156,8 +144,7 @@ function createStravaService(options) {
       }
       json = parseJson(response.text, {});
       if (response.status < 200 || response.status >= 300) {
-        log('Strava token refresh response: ' +
-            responseSnippet(response.text));
+        log('Strava token refresh HTTP ' + response.status);
         callback(new Error(stravaHttpError(
           'Strava token refresh failed', response, json)));
         return;
@@ -195,8 +182,7 @@ function createStravaService(options) {
       }
       json = parseJson(response.text, {});
       if (response.status < 200 || response.status >= 300) {
-        log('Strava authorization response: ' +
-            responseSnippet(response.text));
+        log('Strava authorization HTTP ' + response.status);
         callback(new Error(stravaHttpError(
           'Strava authorization failed', response, json)));
         return;
@@ -248,7 +234,7 @@ function createStravaService(options) {
             stravaUploadStatus: err.message,
             stravaError: ''
           });
-          log('Strava upload poll error: ' + err.message);
+          log('Strava upload poll error');
           pollUpload(activityId, uploadId, attempt + 1);
           return;
         }
@@ -264,7 +250,7 @@ function createStravaService(options) {
             stravaUploadStatus: errorMessage,
             stravaError: ''
           });
-          log(errorMessage);
+          log('Strava HTTP ' + response.status);
           pollUpload(activityId, uploadId, attempt + 1);
           return;
         }
@@ -275,7 +261,7 @@ function createStravaService(options) {
             stravaError: json.error,
             stravaUploadStatus: json.status || ''
           });
-          log('Strava upload failed: ' + json.error);
+          log('Strava upload failed');
           return;
         }
         if (json.activity_id) {
@@ -286,7 +272,7 @@ function createStravaService(options) {
             stravaUploadStatus: json.status || '',
             stravaError: ''
           });
-          log('Strava activity ready: ' + json.activity_id);
+          log('Strava activity ready');
           return;
         }
 
@@ -326,14 +312,12 @@ function createStravaService(options) {
       stravaUploadId: '',
       stravaActivityId: ''
     });
-    log('Strava upload starting for ' + activity.id + ': ' +
-        activityPointCount(activity) + ' points, scope=' +
-        (settings.stravaScope || 'unknown'));
+    log('Strava upload starting');
 
     getAccessToken(function(tokenErr) {
       var upload;
       if (tokenErr) {
-        log('Strava token error: ' + tokenErr.message);
+        log('Strava token error');
         updateActivity(activity.id, {
           stravaStatus: 'failed',
           stravaError: tokenErr.message,
@@ -344,8 +328,7 @@ function createStravaService(options) {
 
       settings = store.getSettings();
       upload = Strava.uploadRequest(activity, settings);
-      log('Strava upload request ready for ' + activity.id + ': POST ' +
-          upload.url + ', multipart body ' + upload.body.length + ' chars');
+
       request({
         method: 'POST',
         url: upload.url,
@@ -356,7 +339,7 @@ function createStravaService(options) {
         var errorMessage;
         var uploadId;
         if (uploadErr) {
-          log('Strava upload error: ' + uploadErr.message);
+          log('Strava upload error');
           updateActivity(activity.id, {
             stravaStatus: 'failed',
             stravaError: uploadErr.message,
@@ -374,13 +357,12 @@ function createStravaService(options) {
           if (response.status === 403) {
             errorMessage += ' - ' + uploadForbiddenHint(settings, json);
           }
-          log('Strava upload response: ' + responseSnippet(response.text));
           updateActivity(activity.id, {
             stravaStatus: 'failed',
             stravaError: errorMessage,
             stravaUploadStatus: ''
           });
-          log(errorMessage);
+          log('Strava HTTP ' + response.status);
           return;
         }
 
@@ -399,7 +381,7 @@ function createStravaService(options) {
           stravaUploadStatus: json.status || '',
           stravaError: ''
         });
-        log('Strava upload queued: ' + (uploadId || '?'));
+        log('Strava upload queued');
         if (uploadId) {
           polls[activity.id] = true;
           pollUpload(activity.id, uploadId, 1);
@@ -436,7 +418,7 @@ function createStravaService(options) {
           stravaStatus: 'unconfirmed',
           stravaUploadStatus: err.message
         });
-        log('Strava polling deferred: ' + err.message);
+        log('Strava polling deferred');
         return;
       }
       if (activity.stravaStatus === 'unconfirmed') {

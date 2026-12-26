@@ -5,7 +5,7 @@
 time_t test_time(time_t *out){if(out)*out=1800000000;return 1800000000;}
 static DictionaryIterator outbox;
 static int busy, states, sends;
-static uint8_t persisted[5][256];static int sizes[5];
+static uint8_t persisted[6][256];static int sizes[6];
 static Tuple *put(DictionaryIterator *d,uint32_t key){int i=d->count++;assert(i<40);d->tuples[i]=(Tuple){key,4,&d->values[i]};return &d->tuples[i];}
 Tuple *dict_find(DictionaryIterator *d,uint32_t key){for(int i=0;i<d->count;i++)if(d->tuples[i].key==key)return &d->tuples[i];return NULL;}
 void dict_write_int32(DictionaryIterator*d,uint32_t k,int32_t v){put(d,k)->value->int32=v;}
@@ -27,6 +27,7 @@ bool connection_service_peek_pebble_app_connection(void){return true;}
 static AppTimer timer;
 AppTimer *app_timer_register(uint32_t d,void(*cb)(void*),void*p){timer=(AppTimer){cb,p};return &timer;}
 void app_timer_cancel(AppTimer*t){}
+void activity_controller_finish_invitation(void){pacelet_set_overlay(OverlayNone);}
 void activity_controller_handle_phone_connection(bool b){g_pacelet.phone_connected=b;}
 void activity_controller_handle_phone_activity_state(PhoneActivityState s){states++;}
 void activity_controller_handle_distance(int32_t d){g_pacelet.distance_m=d;}
@@ -136,5 +137,97 @@ int main(void){
  inbox_received_callback(&reply,NULL);assert(g_pacelet.route_size==4);
  assert(memcmp(g_pacelet.route_points,route+1,4)==0);
  puts("ok - route snapshots are bounded and scoped to the current activity");
+ for(int choice=UsageDeclined;choice<=UsageAccepted;choice++){
+   g_pacelet.usage_choice=choice;
+   watch_services_save_usage_choice();
+   watch_services_clear_activity_state();
+   pacelet_model_init();watch_services_load_settings();
+   assert((int)g_pacelet.usage_choice==choice);
+ }
+ puts("ok - local usage choice survives activity cleanup and watch restart");
+ assert(g_pacelet.usage_choice_pending);
+ retry_usage(NULL); // disconnected
+ assert(!s_usage_timer && g_pacelet.usage_choice_pending);
+ app_connection_handler(true);
+ assert(s_usage_timer);
+ reply=(DictionaryIterator){0};
+ dict_write_int32(&reply,CHOICE_MESSAGE,UsageUnasked);
+ inbox_received_callback(&reply,NULL);
+ assert(g_pacelet.usage_choice==UsageAccepted && g_pacelet.usage_choice_pending);
+ busy=1;int before=sends;retry_usage(NULL);assert(sends==before && s_usage_timer);
+ busy=0;retry_usage(NULL);
+ assert(dict_find(&outbox,CHOICE_MESSAGE)->value->int32==UsageAccepted);
+ outbox_sent_callback(&outbox,NULL);
+ assert(g_pacelet.usage_choice_pending);
+ reply=(DictionaryIterator){0};
+ dict_write_int32(&reply,CHOICE_MESSAGE,UsageDeclined);
+ inbox_received_callback(&reply,NULL);
+ assert(!g_pacelet.usage_choice_pending && !s_usage_timer);
+ pacelet_model_init();watch_services_load_settings();
+ assert(g_pacelet.usage_choice==UsageDeclined && !g_pacelet.usage_choice_pending);
+ puts("ok - phone opt-out wins after offline choice, reconnect and busy outbox");
+
+ pacelet_model_init();g_pacelet.phone_connected=true;
+ g_pacelet.usage_choice=UsageAccepted;
+ before=sends;watch_services_save_usage_choice();
+ assert(sends==before+1 && s_usage_timer);
+ watch_services_deinit();assert(!s_usage_timer);
+ pacelet_model_init();watch_services_load_settings();
+ assert(g_pacelet.usage_choice_pending);
+ g_pacelet.phone_connected=true;s_usage_attempts=0;
+ receive_usage(UsageUnasked);assert(s_usage_timer);
+ for(int i=0;i<4;i++)retry_usage(NULL);
+ assert(!s_usage_timer && g_pacelet.usage_choice_pending);
+ receive_usage(UsageAccepted);
+ assert(!g_pacelet.usage_choice_pending && g_pacelet.usage_choice==UsageAccepted);
+ receive_usage(UsageUnasked);
+ assert(g_pacelet.usage_choice==UsageUnasked && !s_usage_timer);
+ pacelet_set_overlay(OverlayInvitation);
+ receive_usage(UsageDeclined);
+ assert(g_pacelet.overlay==OverlayNone);
+ puts("ok - exit attempts immediate sync, bounds retries and respects a reset phone");
+ uint8_t preview=UsageAccepted;
+ persist_write_data(USAGE_CHOICE_KEY,&preview,1);
+ pacelet_model_init();watch_services_load_settings();
+ assert(g_pacelet.usage_choice==UsageUnasked && !g_pacelet.usage_choice_pending);
+ preview=UsageDeclined;
+ persist_write_data(USAGE_CHOICE_KEY,&preview,1);
+ pacelet_model_init();watch_services_load_settings();
+ assert(g_pacelet.usage_choice==UsageDeclined && g_pacelet.usage_choice_pending);
+#if PACELET_SHARING_BUILD
+ assert(CHOICE_MESSAGE == MESSAGE_KEY_SHARING_CHOICE && SIGNALS_MESSAGE == MESSAGE_KEY_SHARING_SIGNALS);
+ for(int pending=0;pending<=1;pending++){
+   PersistedUsage local={UsageAccepted,pending,2};
+   persist_write_data(USAGE_CHOICE_KEY,&local,sizeof(local));
+   pacelet_model_init();watch_services_load_settings();
+   assert(g_pacelet.usage_choice==UsageUnasked && !g_pacelet.usage_choice_pending);
+   reply=(DictionaryIterator){0};
+   dict_write_int32(&reply,MESSAGE_KEY_USAGE_CHOICE,UsageAccepted);
+   inbox_received_callback(&reply,NULL);
+   assert(g_pacelet.usage_choice==UsageUnasked);
+   local.choice=UsageDeclined;
+   persist_write_data(USAGE_CHOICE_KEY,&local,sizeof(local));
+   pacelet_model_init();watch_services_load_settings();
+   assert(g_pacelet.usage_choice==UsageDeclined && g_pacelet.usage_choice_pending);
+ }
+ puts("ok - sharing ignores preview replies and pending Yes while preserving No");
+#endif
+ puts("ok - preview choices migrate refusals only");
+ uint8_t old_choice[2]={UsageAccepted,1};
+ persist_write_data(USAGE_CHOICE_KEY,old_choice,2);
+ pacelet_model_init();watch_services_load_settings();
+ assert(g_pacelet.usage_choice==UsageUnasked && !g_pacelet.usage_choice_pending);
+ g_pacelet.phone_connected=true;
+ watch_services_note_usage(UsageGuide);assert(!g_pacelet.usage_signals);
+ receive_usage(UsageAccepted);
+ watch_services_note_usage(UsageLaps);watch_services_note_usage(UsageGuide);
+ assert(g_pacelet.usage_signals==5);
+ s_initial_state_pending=s_gps_pending=s_history_pending=false;
+ before=sends;busy=1;watch_services_flush_usage();assert(sends==before);
+ busy=0;watch_services_flush_usage();assert(sends==before+1);
+ assert(outbox.count==1 && dict_find(&outbox,SIGNALS_MESSAGE)->value->int32==5);
+ watch_services_note_usage(UsageHistoryDetail);receive_usage(UsageDeclined);
+ assert(!g_pacelet.usage_signals);
+ puts("ok - expanded opt-in is required and withdrawing clears pending signals");
  return 0;
 }

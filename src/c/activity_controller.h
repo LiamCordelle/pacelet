@@ -2,6 +2,7 @@
 
 #include "pacelet.h"
 
+void activity_controller_finish_invitation(void);
 void activity_controller_deinit(void);
 
 void activity_controller_handle_back(void);

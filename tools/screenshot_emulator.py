@@ -14,13 +14,14 @@ OUT_DIR = ROOT / 'screenshots' / 'emulator'
 SIM_PATH = ROOT / 'tools' / 'pypkjs_gps_sim'
 
 EMULATOR = 'emery'
+USAGE_SCREENS = ['usage-invitation', 'usage-shared', 'usage-private', 'usage-choice']
 SCREENS = ['choose', 'gps-search', 'gps-ready', 'countdown', 'activity',
            'split', 'paused', 'end-confirm', 'finished', 'recovery',
            'recovery-discard', 'upload-exit', 'kilometres', 'zones', 'heart-history',
-           'history', 'history-detail', 'route']
+           'history', 'history-detail', 'route', *USAGE_SCREENS]
 ALL_SCREEN_SEQUENCE = ['choose', 'gps-search', 'gps-ready', 'countdown',
                        'activity', 'split', 'paused', 'end-confirm',
-                       'finished', 'upload-exit', 'kilometres', 'zones', 'heart-history',
+                       'finished', 'upload-exit', *USAGE_SCREENS, 'kilometres', 'zones', 'heart-history',
                        'history', 'history-detail', 'recovery', 'recovery-discard', 'route']
 ACTIVITY_DOWN_CLICKS = {
     'running': 0,
@@ -265,17 +266,26 @@ def drive_to_screen(args, env, lock_delay):
         wait(0.25, args.dry_run)
         return
 
-    if args.screen in ('paused', 'end-confirm', 'finished', 'upload-exit', 'history', 'history-detail'):
+    if args.screen in ('paused', 'end-confirm', 'finished', 'upload-exit', 'history', 'history-detail', *USAGE_SCREENS):
         click(args, 'up', env)
         wait(0.5, args.dry_run)
 
-    if args.screen in ('end-confirm', 'finished', 'upload-exit', 'history', 'history-detail'):
+    if args.screen in ('end-confirm', 'finished', 'upload-exit', 'history', 'history-detail', *USAGE_SCREENS):
         click(args, 'select', env)
         wait(0.5, args.dry_run)
 
-    if args.screen in ('finished', 'upload-exit', 'history', 'history-detail'):
+    if args.screen in ('finished', 'upload-exit', 'history', 'history-detail', *USAGE_SCREENS):
         click(args, 'up', env)
-        wait(1.0, args.dry_run)
+        wait(2.5, args.dry_run)
+        if args.screen not in USAGE_SCREENS:
+            click(args, 'down', env)
+            wait(0.5, args.dry_run)
+
+    if args.screen in USAGE_SCREENS:
+        for step in range(USAGE_SCREENS.index(args.screen)):
+            click(args, 'select' if step == 0 else 'down', env)
+            wait(0.35, args.dry_run)
+        return
 
     if args.screen in ('history', 'history-detail'):
         click(args, 'select', env)
@@ -309,6 +319,8 @@ def verify_capture(args, output):
         'history': ('history', (10, 45)),
         'history-detail': ('history-detail', (170, 100)),
     }
+    if args.screen in USAGE_SCREENS:
+        checks[args.screen] = (args.screen, (5, 30))
     if args.screen not in checks and args.screen not in ('gps-search', 'kilometres', 'zones', 'heart-history', 'route'):
         return
     reference, point = checks.get(args.screen, (args.screen, (0, 22)))
@@ -328,6 +340,8 @@ def verify_capture(args, output):
         'route': (8, 27, 172, 62),
         'gps-search': (8, 148, 172, 181),
     }
+    if args.screen in USAGE_SCREENS:
+        regions[args.screen] = (0, 22, 200, 228)
     if args.screen in regions:
         box = regions[args.screen]
         a = actual.resize((200, 228), Image.Resampling.NEAREST).crop(box).tobytes()
@@ -415,7 +429,16 @@ def capture_shared_flow(args, sim_env, base_env, lock_delay):
         shot('paused')
         press('select')
         shot('end-confirm')
-        press('up', 1.1)
+        press('up', 2.5)
+        shot('usage-invitation')
+        press('select')
+        shot('usage-shared')
+        press('down')
+        shot('usage-private')
+        press('down')
+        shot('usage-choice')
+        press('back')
+        press('down', 0.8)
         shot('finished')
         send_metric(args, sim_env, 'UPLOAD_PENDING', 1)
         press('back')
@@ -503,30 +526,24 @@ def main(argv):
     if args.dry_run:
         print('  dry run:           yes')
 
-    if args.all_screens:
-        if not args.skip_build:
-            run(['pebble', 'build'], env=base_env, dry_run=args.dry_run)
-
-        if not PBW.exists() and not args.dry_run:
-            raise SystemExit('PBW not found: {}'.format(PBW))
-
-        capture_flow = capture_all_screens if args.isolated else capture_shared_flow
-        capture_flow(args, sim_env, base_env, lock_delay)
-        return 0
-
-    if not args.reuse_emulator:
-        reset_emulator(args, base_env)
-
     if not args.skip_build:
         run(['pebble', 'build'], env=base_env, dry_run=args.dry_run)
 
     if not PBW.exists() and not args.dry_run:
         raise SystemExit('PBW not found: {}'.format(PBW))
 
-    install_app(args, sim_env)
-
-    drive_to_screen(args, sim_env, lock_delay)
-    capture(args, base_env, output)
+    try:
+        if args.all_screens:
+            capture_flow = capture_all_screens if args.isolated else capture_shared_flow
+            capture_flow(args, sim_env, base_env, lock_delay)
+        else:
+            if not args.reuse_emulator:
+                reset_emulator(args, base_env)
+            install_app(args, sim_env)
+            drive_to_screen(args, sim_env, lock_delay)
+            capture(args, base_env, output)
+    finally:
+        run(['pebble', 'kill', '--force'], env=base_env, dry_run=args.dry_run)
 
     return 0
 

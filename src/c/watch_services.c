@@ -9,6 +9,20 @@
 #define SETTINGS_KEY 1
 #define SETTINGS_VERSION 3
 #define METRICS_KEY 4
+#define USAGE_CHOICE_KEY 5
+// Distinct wire keys prevent queued preview answers and flags crossing an upgrade.
+#ifndef PACELET_SHARING_BUILD
+#define PACELET_SHARING_BUILD 0
+#endif
+#if PACELET_SHARING_BUILD
+#define USAGE_SCOPE 3
+#define CHOICE_MESSAGE MESSAGE_KEY_SHARING_CHOICE
+#define SIGNALS_MESSAGE MESSAGE_KEY_SHARING_SIGNALS
+#else
+#define USAGE_SCOPE 2
+#define CHOICE_MESSAGE MESSAGE_KEY_USAGE_CHOICE
+#define SIGNALS_MESSAGE MESSAGE_KEY_USAGE_SIGNALS
+#endif
 #define ACTIVITY_STATE_KEY 2
 #define ACTIVITY_STATE_VERSION 1
 #define ACTIVITY_PAUSES_KEY 3
@@ -65,6 +79,8 @@ typedef struct {
 } PersistedMetrics;
 
 static AppTimer *s_retry_timer;
+static AppTimer *s_usage_timer;
+static uint8_t s_usage_attempts;
 static bool s_initial_state_pending;
 static bool s_gps_pending;
 static bool s_history_pending;
@@ -217,7 +233,98 @@ static void save_settings(void) {
   persist_write_data(SETTINGS_KEY, &settings, sizeof(settings));
 }
 
+typedef struct {
+  uint8_t choice;
+  uint8_t pending;
+  uint8_t scope;
+} PersistedUsage;
+
+static void persist_usage(void) {
+  PersistedUsage value = {g_pacelet.usage_choice, g_pacelet.usage_choice_pending, USAGE_SCOPE};
+  persist_write_data(USAGE_CHOICE_KEY, &value, sizeof(value));
+}
+
+void watch_services_note_usage(UsageSignal signal) {
+  if (g_pacelet.usage_choice == UsageAccepted && !g_pacelet.usage_choice_pending &&
+      g_pacelet.phone_connected) {
+    g_pacelet.usage_signals |= signal;
+  }
+}
+
+// Best effort on a quiet tick. Never take the activity retry slot.
+void watch_services_flush_usage(void) {
+  DictionaryIterator *iter;
+  if (!g_pacelet.usage_signals || !g_pacelet.phone_connected ||
+      g_pacelet.usage_choice != UsageAccepted || g_pacelet.usage_choice_pending ||
+      g_pacelet.pending_command || s_initial_state_pending || s_gps_pending ||
+      s_history_pending || app_message_outbox_begin(&iter) != APP_MSG_OK) return;
+  dict_write_int32(iter, SIGNALS_MESSAGE, g_pacelet.usage_signals);
+  g_pacelet.usage_signals = 0;
+  app_message_outbox_send();
+}
+
+static void retry_usage(void *context) {
+  s_usage_timer = NULL;
+  if (!g_pacelet.usage_choice_pending || !g_pacelet.phone_connected ||
+      s_usage_attempts >= 4) return;
+  s_usage_attempts++;
+  DictionaryIterator *iter;
+  if (!g_pacelet.pending_command && app_message_outbox_begin(&iter) == APP_MSG_OK) {
+    dict_write_uint8(iter, CHOICE_MESSAGE, g_pacelet.usage_choice);
+    app_message_outbox_send();
+  }
+  // Only a persisted phone decision acknowledges the invitation.
+  if (s_usage_attempts < 4) s_usage_timer = app_timer_register(1500, retry_usage, NULL);
+}
+
+static void schedule_usage(void) {
+  if (!s_usage_timer && g_pacelet.usage_choice_pending && s_usage_attempts < 4) {
+    s_usage_timer = app_timer_register(300, retry_usage, NULL);
+  }
+}
+
+void watch_services_save_usage_choice(void) {
+  g_pacelet.usage_choice_pending = true;
+  persist_usage();
+  s_usage_attempts = 0;
+  if (s_usage_timer) app_timer_cancel(s_usage_timer);
+  retry_usage(NULL);
+}
+
+static void receive_usage(int32_t choice) {
+  if (choice < UsageUnasked || choice > UsageAccepted) return;
+  if (choice == UsageUnasked && g_pacelet.usage_choice_pending) {
+    schedule_usage();
+    return;
+  }
+  if (!g_pacelet.usage_choice_pending && choice == (int32_t)g_pacelet.usage_choice) return;
+  if (s_usage_timer) {
+    app_timer_cancel(s_usage_timer);
+    s_usage_timer = NULL;
+  }
+  g_pacelet.usage_choice_pending = false;
+  g_pacelet.usage_choice = (UsageChoice)choice;
+  g_pacelet.usage_signals = 0;
+  g_pacelet.usage_link_lost = false;
+  persist_usage();
+  if (choice != UsageUnasked &&
+      (g_pacelet.waiting_for_invitation || g_pacelet.overlay == OverlayInvitation)) {
+    activity_controller_finish_invitation();
+  }
+}
+
 void watch_services_load_settings(void) {
+  PersistedUsage value = {0};
+  int bytes = persist_read_data(USAGE_CHOICE_KEY, &value, sizeof(value));
+  if (bytes == sizeof(value) && value.scope == USAGE_SCOPE && value.pending <= 1 &&
+      (value.choice == UsageAccepted || value.choice == UsageDeclined)) {
+    g_pacelet.usage_choice = value.choice;
+    g_pacelet.usage_choice_pending = value.pending;
+  } else if ((bytes == 1 || bytes == 2 || bytes == sizeof(value)) && value.choice == UsageDeclined) {
+    // Respect a prior refusal. Preview acceptances never enable sharing.
+    g_pacelet.usage_choice = UsageDeclined;
+    g_pacelet.usage_choice_pending = true;
+  }
   int size = persist_get_size(SETTINGS_KEY);
   AppSettings settings = {0};
   if (size == sizeof(settings) &&
@@ -248,7 +355,7 @@ static bool send_command(uint32_t command_key, bool mark_pending) {
   }
 
   dict_write_uint8(iter, command_key, 1);
-  if (command_key == MESSAGE_KEY_REQUEST_GPS) {
+  if (command_key == MESSAGE_KEY_REQUEST_GPS || command_key == MESSAGE_KEY_CANCEL_GPS_SEARCH) {
     dict_write_int32(iter, MESSAGE_KEY_GPS_REQUEST_ID, g_pacelet.gps_request_id);
   }
   if (command_key == MESSAGE_KEY_REQUEST_ROUTE) {
@@ -646,6 +753,8 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
              recovery_message->value->cstring);
   }
 
+  Tuple *usage = dict_find(iter, CHOICE_MESSAGE);
+  if (usage) receive_usage(usage->value->int32);
   Tuple *motion_mode = dict_find(iter, MESSAGE_KEY_MOTION_MODE);
   if (motion_mode) {
     g_pacelet.motion_mode = pacelet_clamp_i32(motion_mode->value->int32, MotionFull, MotionOff);
@@ -838,6 +947,8 @@ static void outbox_failed_callback(DictionaryIterator *iter,
 
 static void app_connection_handler(bool connected) {
   activity_controller_handle_phone_connection(connected);
+  s_usage_attempts = 0;
+  if (connected) schedule_usage();
   if (!connected) {
     return;
   }
@@ -869,6 +980,10 @@ void watch_services_init(void) {
 }
 
 void watch_services_deinit(void) {
+  if (s_usage_timer) {
+    app_timer_cancel(s_usage_timer);
+    s_usage_timer = NULL;
+  }
   if (s_retry_timer) {
     app_timer_cancel(s_retry_timer);
     s_retry_timer = NULL;

@@ -161,3 +161,37 @@ npm test
 pebble build
 npm run screenshots:emulator:all
 ```
+
+## Usage statistics invitation
+
+The watch immediately shows Saving until the phone acknowledges the save.
+A matching saved summary with no prior preference starts a 1,250 ms timer.
+The Saved checkmark stays visible until the controller opens
+`OverlayInvitation`. A phone decision cancels the pending invitation.
+Both answers reveal the recap or ongoing upload. No navigation is queued.
+When a preference already exists, the normal save and upload flow continues.
+
+UP accepts, DOWN or BACK declines, and SELECT opens the information pages.
+On those pages UP and DOWN navigate, while SELECT and BACK return to the
+question. Watch persistence key 5 stores the local response independently
+of the activity checkpoint and version 3 settings, plus a pending flag and consent scope.
+The watch attempts delivery as soon as the user answers.
+Retries are bounded to four attempts per connection. A pending response
+survives restart and retries when the phone sends an unasked preference.
+A decided phone preference clears the pending flag and closes any open
+invitation. Earlier refusals carry forward, while preview acceptances require
+a fresh decision.
+
+When a confirmed opt-in is cached, BACK during GPS search also sends a
+best-effort `CANCEL_GPS_SEARCH` with the current request ID to the paired
+phone. Neither navigation nor recording waits for a reply. The phone checks
+the request ID and its own consent state. The ID stays out of reports.
+
+`USAGE_SIGNALS` combines optional interface and reconnection flags on a
+quiet tick. The service drops pending flags on consent changes and gives
+activity commands priority. Only the laps and route screens have duration
+bands. No general page index, health screen or sensor value is included.
+
+The isolated sharing build uses `SHARING_CHOICE` and `SHARING_SIGNALS`
+with the same values and flags. Scope 3 ignores older opt-ins, including
+pending Yes retries. It carries a previous refusal forward for phone sync.

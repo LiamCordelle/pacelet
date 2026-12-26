@@ -27,6 +27,9 @@ void window_stack_pop_all(bool a){exits++;}
 void watch_ui_mark_dirty(void){} void watch_ui_apply_theme(void){}
 void watch_services_clear_activity_state(void){g_pacelet.pending_command=0;g_pacelet.activity_id[0]=0;}
 void watch_services_save_activity_state(void){}
+void watch_services_save_usage_choice(void){}
+void watch_services_note_usage(UsageSignal signal){g_pacelet.usage_signals |= signal;}
+void watch_services_flush_usage(void){}
 void watch_services_send_command(uint32_t command){last_command=command;g_pacelet.pending_command=command;}
 bool watch_services_request_route(void){
  last_command=MESSAGE_KEY_REQUEST_ROUTE;
@@ -145,6 +148,87 @@ int main(void){
  clock_s+=61;pacelet_record_metrics(clock_s);for(int i=0;i<60;i++)assert(g_pacelet.hr_history[i]==0);
  pacelet_set_state(ActivityStateActive);g_pacelet.last_hr_update_at=clock_s;clock_s++;pacelet_record_metrics(clock_s);assert(g_pacelet.zone_s[3]==3);
  puts("ok - HR totals count active seconds once, preserve pause gaps, expire columns, and debounce colour");
+ pacelet_model_init();
+ pacelet_set_state(ActivityStateFinished);
+ activity_controller_handle_down();
+ assert(g_pacelet.activity_state==ActivityStateChoose && g_pacelet.usage_choice==UsageUnasked);
+ pacelet_set_state(ActivityStateFinished);
+ strcpy(g_pacelet.finished_activity_id,"saved");
+ g_pacelet.pending_command=MESSAGE_KEY_FINISH_ACTIVITY;
+ activity_controller_handle_phone_activity_state(PhoneActivityStateNone);
+ if(PACELET_SETTINGS_ONLY){
+   assert(!g_pacelet.waiting_for_invitation && !s_invitation_timer && g_pacelet.overlay==OverlayNone);
+   activity_controller_handle_down();
+   assert(g_pacelet.activity_state==ActivityStateChoose && g_pacelet.usage_choice==UsageUnasked);
+   puts("ok - settings-only saves skip the invitation and leave consent undecided");
+   return 0;
+ }
+ assert(g_pacelet.waiting_for_invitation && g_pacelet.overlay==OverlayNone);
+ exits=0;activity_controller_handle_up();activity_controller_handle_back();
+ assert(g_pacelet.usage_choice==UsageUnasked && exits==0);
+ timer.callback(timer.data);
+ assert(g_pacelet.overlay==OverlayInvitation && !g_pacelet.usage_info_page);
+ activity_controller_handle_select();
+ activity_controller_handle_up();
+ assert(g_pacelet.usage_info_page==1 && g_pacelet.usage_choice==UsageUnasked);
+ activity_controller_handle_down();activity_controller_handle_down();activity_controller_handle_down();
+ assert(g_pacelet.usage_info_page==3 && g_pacelet.usage_choice==UsageUnasked);
+ activity_controller_handle_up();assert(g_pacelet.usage_info_page==2);
+ activity_controller_handle_back();
+ assert(!g_pacelet.usage_info_page && g_pacelet.overlay==OverlayInvitation);
+ activity_controller_handle_select();activity_controller_handle_select();
+ assert(g_pacelet.usage_choice==UsageUnasked && !g_pacelet.usage_info_page);
+ activity_controller_handle_up();
+ assert(g_pacelet.usage_choice==UsageAccepted && g_pacelet.activity_state==ActivityStateFinished);
+ assert(g_pacelet.overlay==OverlayNone && !g_pacelet.waiting_for_invitation);
+ activity_controller_handle_select();assert(g_pacelet.activity_state==ActivityStateHistoryList);
+ pacelet_set_state(ActivityStateFinished);
+ activity_controller_handle_down();
+ assert(g_pacelet.activity_state==ActivityStateChoose && g_pacelet.usage_choice==UsageAccepted);
+ puts("ok - saved summary offers usage choice once and information pages never opt in");
+
+ pacelet_model_init();pacelet_set_state(ActivityStateFinished);
+ strcpy(g_pacelet.finished_activity_id,"saved");
+ g_pacelet.pending_command=MESSAGE_KEY_FINISH_ACTIVITY;
+ activity_controller_handle_phone_activity_state(PhoneActivityStateNone);
+ timer.callback(timer.data);
+ activity_controller_handle_down();
+ assert(g_pacelet.activity_state==ActivityStateFinished && g_pacelet.usage_choice==UsageDeclined);
+ g_pacelet.pending_command=MESSAGE_KEY_FINISH_ACTIVITY;
+ activity_controller_handle_phone_activity_state(PhoneActivityStateNone);
+ assert(!s_invitation_timer && g_pacelet.overlay==OverlayNone);
+ g_pacelet.upload_pending=true;exits=0;
+ activity_controller_handle_back();assert(g_pacelet.overlay==OverlayExit);
+ activity_controller_handle_down();assert(g_pacelet.overlay==OverlayNone);
+ activity_controller_handle_back();activity_controller_handle_up();
+ assert(exits==1);
+ pacelet_model_init();pacelet_set_state(ActivityStateFinished);
+ strcpy(g_pacelet.finished_activity_id,"saved");
+ g_pacelet.pending_command=MESSAGE_KEY_FINISH_ACTIVITY;
+ activity_controller_handle_phone_activity_state(PhoneActivityStateNone);
+ g_pacelet.usage_choice=UsageDeclined;
+ activity_controller_finish_invitation();
+ assert(!s_invitation_timer && !g_pacelet.waiting_for_invitation && g_pacelet.overlay==OverlayNone);
+ puts("ok - automatic invitation returns to recap and respects an existing choice");
+ pacelet_model_init();g_pacelet.phone_connected=true;
+ g_pacelet.activity_state=ActivityStateGps;last_command=0;
+ activity_controller_handle_back();assert(!last_command);
+ g_pacelet.usage_choice=UsageAccepted;g_pacelet.usage_choice_pending=true;
+ g_pacelet.activity_state=ActivityStateGps;activity_controller_handle_back();assert(!last_command);
+ g_pacelet.usage_choice_pending=false;g_pacelet.activity_state=ActivityStateGps;
+ activity_controller_handle_back();assert(last_command==MESSAGE_KEY_CANCEL_GPS_SEARCH);
+ assert(g_pacelet.activity_state==ActivityStateChoose);
+ puts("ok - GPS cancellation is signalled only for confirmed opt-ins");
+ fresh_activity();g_pacelet.page=PageZones;
+ activity_controller_handle_down();assert(g_pacelet.page==PageHeart);
+ activity_controller_handle_down();assert(g_pacelet.page==PageRoute);
+ assert(g_pacelet.usage_signals==0);
+ clock_s+=6;activity_controller_handle_select();
+ assert(g_pacelet.usage_signals==UsageRouteMedium);
+ activity_controller_handle_down();assert(g_pacelet.usage_signals & UsageLaps);
+ clock_s+=21;activity_controller_handle_tick();
+ assert(g_pacelet.usage_signals & UsageLapsLong);
+ puts("ok - feature signals skip health pages and bucket route and lap view lengths");
  activity_controller_deinit();
  return 0;
 }

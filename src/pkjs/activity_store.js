@@ -1,3 +1,5 @@
+var USAGE_COUNTERS_KEY = 'paceletUsageCounters';
+var USAGE_KEY = 'paceletUsageChoice';
 var SETTINGS_KEY = 'pebbleTrackerSettings';
 var ACTIVITIES_KEY = 'pebbleTrackerActivities';
 var PENDING_TCX_EXPORT_KEY = 'pebbleTrackerPendingTcxExport';
@@ -10,6 +12,9 @@ function createActivityStore(options) {
   options = options || {};
 
   var storage = options.storage;
+  var sharing = options.sharing === true;
+  var scope = sharing ? 3 : 2;
+  var withdrawn = false;
   var normalizeSettings = options.normalizeSettings || function(value) {
     return value || {};
   };
@@ -40,7 +45,7 @@ function createActivityStore(options) {
       var raw = storage.getItem(key);
       return raw ? JSON.parse(raw, storageReviver) : fallback;
     } catch (e) {
-      log(label + ' read failed: ' + e);
+      log(label + ' read failed');
       return fallback;
     }
   }
@@ -50,7 +55,7 @@ function createActivityStore(options) {
       storage.setItem(key, JSON.stringify(value, storageReplacer));
       return true;
     } catch (e) {
-      log(label + ' write failed: ' + e);
+      log(label + ' write failed');
       // Reclaim only raw data already backed up to Strava. Keep summaries and
       // unsynced recordings, including the active draft, intact.
       if (!retry && key !== SETTINGS_KEY) {
@@ -84,9 +89,75 @@ function createActivityStore(options) {
       }
       return true;
     } catch (e) {
-      log(label + ' clear failed: ' + e);
+      log(label + ' clear failed');
       return false;
     }
+  }
+
+  // Separate from Strava's settings snapshots so a token refresh cannot
+  // overwrite a privacy decision. A previous preview opt-in cannot cover new metrics.
+  function getUsageChoice() {
+    if (withdrawn) { return 1; }
+    var choice = readJson(USAGE_KEY, 0, 'Usage choice');
+    if (choice === 1 || (choice && choice.choice === 1 && choice.historyUsed)) { return 1; }
+    return choice && choice.scope === scope && choice.choice === 2 ? 2 : 0;
+  }
+
+  function answerUsageInvitation(choice) {
+    // A failed read is not evidence that no preference exists.
+    try {
+      var raw = storage.getItem(USAGE_KEY);
+      var previous = raw == null ? null : JSON.parse(raw);
+      if (!withdrawn && (raw == null || raw === '2' ||
+          (sharing && previous && previous.scope === 2 && previous.choice === 2))) {
+        setUsageChoice(choice);
+      }
+    } catch (e) {
+      log('Usage preference unavailable');
+    }
+    return getUsageChoice();
+  }
+
+  // Keep just the one-time import flag across withdrawal, never workout keys.
+  function historyUsed() {
+    var value = readJson(USAGE_KEY, null, 'Usage choice');
+    return !!(sharing && value && value.historyUsed === true);
+  }
+
+  function setUsageChoice(choice) {
+    if (choice !== 1 && choice !== 2) { return false; }
+    if (choice === 2 && getUsageChoice() === 2) { return true; }
+    if (choice === 1) { withdrawn = true; }
+    // A sharing grant and its calendar live in one record. Replacing the
+    // grant on withdrawal clears both atomically. Never import preview totals.
+    var cleared = !(sharing || choice === 1) || removeKey(USAGE_COUNTERS_KEY, 'Usage counters');
+    var value = choice === 1 ? 1 : {scope: scope, choice: 2};
+    if (historyUsed()) {
+      if (choice === 1) { value = {choice: 1}; }
+      value.historyUsed = true;
+    }
+    if (writeJson(USAGE_KEY, value, 'Usage choice', true)) {
+      withdrawn = choice === 1;
+      return choice === 2 || cleared;
+    }
+    // If saving an opt-out fails, remove any previously stored acceptance.
+    if (choice === 1) { removeKey(USAGE_KEY, 'Usage choice'); }
+    return false;
+  }
+
+  // Keep the calendar and outbox on the grant. Off replaces all three in
+  // one write. Never compact a workout to make room for statistics.
+  function sharingGrant() {
+    if (!sharing || withdrawn) { return null; }
+    var grant = readJson(USAGE_KEY, null, 'Sharing choice');
+    return grant && grant.scope === scope && grant.choice === 2 ? grant : null;
+  }
+
+  function updateGrant(key, value) {
+    var grant = sharingGrant();
+    if (!grant) { return false; }
+    grant[key] = value;
+    return writeJson(USAGE_KEY, grant, 'Sharing choice', true);
   }
 
   function loadSettings() {
@@ -236,7 +307,7 @@ function createActivityStore(options) {
       log('Active activity quarantined: ' + reason);
       return true;
     } catch (e) {
-      log('Active activity quarantine failed: ' + e);
+      log('Active activity quarantine failed');
       return false;
     }
   }
@@ -258,7 +329,7 @@ function createActivityStore(options) {
       }
       return draft;
     } catch (e) {
-      quarantineActiveActivity('draft read failed: ' + e);
+      quarantineActiveActivity('draft read failed');
       return null;
     }
   }
@@ -268,6 +339,41 @@ function createActivityStore(options) {
   }
 
   return {
+    answerUsageInvitation: answerUsageInvitation,
+    getUsageChoice: getUsageChoice,
+    getUsageCounters: function() {
+      if (!sharing) { return readJson(USAGE_COUNTERS_KEY, null, 'Usage counters'); }
+      var grant = readJson(USAGE_KEY, null, 'Sharing choice');
+      return !withdrawn && grant && grant.scope === scope && grant.choice === 2 ?
+        grant.calendar || null : null;
+    },
+    setUsageCounters: function(value) {
+      if (!sharing) { return writeJson(USAGE_COUNTERS_KEY, value, 'Usage counters', true); }
+      return updateGrant('calendar', value);
+    },
+    historyUsed: historyUsed,
+    historyMeasurements: function() {
+      return getActivities().slice(0, MAX_STORED_ACTIVITIES).filter(function(a) {
+        return a && typeof a.id === 'string' && a.id;
+      }).map(function(a) {
+        return {id: a.id, type: a.type, distanceM: a.distanceM, movingTimeS: a.movingTimeS};
+      });
+    },
+    saveHistoryQueue: function(entries) {
+      var grant = sharingGrant();
+      if (!grant || grant.historyUsed) { return false; }
+      grant.historyUsed = true;
+      grant.submissions = entries;
+      return writeJson(USAGE_KEY, grant, 'Sharing choice', true);
+    },
+    getSubmissions: function() {
+      var grant = sharingGrant();
+      return grant && grant.submissions || [];
+    },
+    setSubmissions: function(entries) {
+      return updateGrant('submissions', entries);
+    },
+    setUsageChoice: setUsageChoice,
     getSettings: getSettings,
     setSettings: setSettings,
     getActivities: getActivities,

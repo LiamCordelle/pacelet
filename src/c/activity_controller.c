@@ -15,6 +15,7 @@
 #define CHOOSE_ITEM_COUNT 4
 #define ACTIVITY_PERSIST_INTERVAL_S 30
 
+static AppTimer *s_invitation_timer;
 static AppTimer *s_countdown_timer;
 static AppTimer *s_split_timer;
 static AppTimer *s_back_pause_timer;
@@ -306,6 +307,7 @@ static void select_history_item(void) {
     return;
   }
 
+  watch_services_note_usage(UsageHistoryDetail);
   pacelet_set_state(ActivityStateHistoryDetail);
   vibes_short_pulse();
   watch_ui_mark_dirty();
@@ -401,6 +403,18 @@ static void begin_countdown(void) {
   watch_ui_mark_dirty();
 }
 
+static void note_page_duration(void) {
+  if (g_pacelet.page != PageLaps && g_pacelet.page != PageRoute) return;
+  time_t seconds = time(NULL) - g_pacelet.page_opened_at;
+  if (g_pacelet.page == PageLaps) {
+    watch_services_note_usage(seconds < 5 ? UsageLapsBrief :
+                              seconds < 15 ? UsageLapsMedium : UsageLapsLong);
+  } else {
+    watch_services_note_usage(seconds < 5 ? UsageRouteBrief :
+                              seconds < 15 ? UsageRouteMedium : UsageRouteLong);
+  }
+}
+
 static void pause_activity(void) {
   if (g_pacelet.activity_state != ActivityStateActive) {
     return;
@@ -409,6 +423,7 @@ static void pause_activity(void) {
   if (g_pacelet.pause_windows_size > sizeof(g_pacelet.pause_windows) - 12) {
     return;
   }
+  note_page_duration();
   uint8_t *window = g_pacelet.pause_windows + g_pacelet.pause_windows_size;
   write_pause_time(window);
   memset(window + 6, 0, 6);
@@ -447,6 +462,7 @@ static void resume_activity(void) {
     watch_ui_mark_dirty();
     return;
   }
+  note_page_duration();
   if (pause_is_open()) {
     write_pause_time(g_pacelet.pause_windows + g_pacelet.pause_windows_size - 6);
   }
@@ -666,7 +682,7 @@ static void maybe_send_periodic_hr(void) {
 
 static bool saving_on_phone(void) {
   return g_pacelet.activity_state == ActivityStateFinished &&
-      g_pacelet.pending_command == MESSAGE_KEY_FINISH_ACTIVITY;
+      g_pacelet.pending_command != 0;
 }
 
 void activity_controller_cancel_back_pause(void) {
@@ -685,9 +701,41 @@ static void back_pause_expired(void *context) {
   activity_controller_cancel_back_pause();
 }
 
+static void show_invitation(void *context) {
+  s_invitation_timer = NULL;
+  g_pacelet.waiting_for_invitation = false;
+  if (g_pacelet.activity_state == ActivityStateFinished &&
+      g_pacelet.finished_activity_id[0] && !saving_on_phone() &&
+      g_pacelet.usage_choice == UsageUnasked && g_pacelet.overlay == OverlayNone) {
+    g_pacelet.usage_info_page = 0;
+    pacelet_set_overlay(OverlayInvitation);
+  }
+  watch_ui_mark_dirty();
+}
+
+void activity_controller_finish_invitation(void) {
+  if (s_invitation_timer) app_timer_cancel(s_invitation_timer);
+  s_invitation_timer = NULL;
+  g_pacelet.waiting_for_invitation = false;
+  if (g_pacelet.overlay == OverlayInvitation) pacelet_set_overlay(OverlayNone);
+  watch_ui_mark_dirty();
+}
+
+static void answer_invitation(UsageChoice choice) {
+  g_pacelet.usage_choice = choice;
+  watch_services_save_usage_choice();
+  activity_controller_finish_invitation();
+}
+
 void activity_controller_handle_select(void) {
+  if (g_pacelet.waiting_for_invitation) return;
   activity_controller_cancel_back_pause();
   if (saving_on_phone()) { vibes_short_pulse(); return; }
+  if (g_pacelet.overlay == OverlayInvitation) {
+    g_pacelet.usage_info_page = g_pacelet.usage_info_page ? 0 : 1;
+    watch_ui_mark_dirty();
+    return;
+  }
   if (g_pacelet.overlay == OverlayExit) { return; }
   if ((g_pacelet.overlay == OverlayFinish) ||
       (g_pacelet.overlay == OverlayDiscard)) {
@@ -696,6 +744,7 @@ void activity_controller_handle_select(void) {
 
   if ((g_pacelet.activity_state == ActivityStateActive ||
        g_pacelet.activity_state == ActivityStatePaused) && g_pacelet.page) {
+    note_page_duration();
     g_pacelet.page = 0; watch_ui_mark_dirty(); return;
   }
   if (g_pacelet.overlay == OverlaySplit) {
@@ -745,8 +794,21 @@ void activity_controller_handle_select(void) {
 }
 
 void activity_controller_handle_up(void) {
+  if (g_pacelet.waiting_for_invitation) return;
   activity_controller_cancel_back_pause();
-  if (g_pacelet.overlay == OverlayExit) { pacelet_set_overlay(OverlayNone); window_stack_pop_all(true); return; }
+  if (g_pacelet.overlay == OverlayInvitation) {
+    if (!g_pacelet.usage_info_page) answer_invitation(UsageAccepted);
+    else if (g_pacelet.usage_info_page > 1) {
+      g_pacelet.usage_info_page--;
+      watch_ui_mark_dirty();
+    }
+    return;
+  }
+  if (g_pacelet.overlay == OverlayExit) {
+    pacelet_set_overlay(OverlayNone);
+    window_stack_pop_all(true);
+    return;
+  }
   if (saving_on_phone()) { vibes_short_pulse(); return; }
   if (g_pacelet.overlay == OverlayDiscard) {
     discard_recovered_activity();
@@ -765,14 +827,24 @@ void activity_controller_handle_up(void) {
   } else if (g_pacelet.activity_state == ActivityStateRecovery) {
     request_recovery_resume();
   } else if (g_pacelet.activity_state == ActivityStateGps ||
-             g_pacelet.activity_state == ActivityStateReady ||
-             g_pacelet.activity_state == ActivityStateFinished) {
+             g_pacelet.activity_state == ActivityStateReady) {
+    request_gps();
+  } else if (g_pacelet.activity_state == ActivityStateFinished) {
     request_gps();
   }
 }
 
 void activity_controller_handle_down(void) {
+  if (g_pacelet.waiting_for_invitation) return;
   activity_controller_cancel_back_pause();
+  if (g_pacelet.overlay == OverlayInvitation) {
+    if (!g_pacelet.usage_info_page) answer_invitation(UsageDeclined);
+    else if (g_pacelet.usage_info_page < USAGE_INFO_PAGES) {
+      g_pacelet.usage_info_page++;
+      watch_ui_mark_dirty();
+    }
+    return;
+  }
   if (g_pacelet.overlay == OverlayExit) { pacelet_set_overlay(OverlayNone); watch_ui_mark_dirty(); return; }
   if (saving_on_phone()) { vibes_short_pulse(); return; }
   if (g_pacelet.overlay == OverlayDiscard) {
@@ -782,7 +854,9 @@ void activity_controller_handle_down(void) {
   } else if (g_pacelet.activity_state == ActivityStateActive ||
              g_pacelet.activity_state == ActivityStatePaused) {
     hide_split_summary();
+    note_page_duration();
     g_pacelet.page = (g_pacelet.page + 1) % PageCount;
+    if (g_pacelet.page == PageLaps) watch_services_note_usage(UsageLaps);
     g_pacelet.page_opened_at = time(NULL);
     if (g_pacelet.page == PageRoute) {
       g_pacelet.route_requested_at = watch_services_request_route() ?
@@ -815,6 +889,7 @@ void activity_controller_handle_tick(void) {
   pacelet_record_metrics(time(NULL));
   time_t now = time(NULL);
   if (g_pacelet.page && now - g_pacelet.page_opened_at >= 20) {
+    note_page_duration();
     g_pacelet.page = PageDashboard;
   }
   if (g_pacelet.page == PageRoute &&
@@ -840,6 +915,7 @@ void activity_controller_handle_tick(void) {
       watch_services_save_activity_state();
     }
   }
+  watch_services_flush_usage();
   watch_ui_mark_dirty();
 }
 
@@ -860,7 +936,15 @@ void activity_controller_handle_distance(int32_t distance_m) {
 }
 
 void activity_controller_handle_phone_connection(bool connected) {
+  if (!connected && g_pacelet.phone_connected &&
+      g_pacelet.usage_choice == UsageAccepted && !g_pacelet.usage_choice_pending) {
+    g_pacelet.usage_link_lost = true;
+  }
   g_pacelet.phone_connected = connected;
+  if (connected && g_pacelet.usage_link_lost) {
+    watch_services_note_usage(UsageReconnect);
+    g_pacelet.usage_link_lost = false;
+  }
   if (!connected && g_pacelet.activity_state == ActivityStateRecovery) {
     snprintf(g_pacelet.recovery_message,
              sizeof(g_pacelet.recovery_message), "PHONE DISCONNECTED");
@@ -997,6 +1081,8 @@ void activity_controller_handle_phone_activity_state(
 
   if (g_pacelet.pending_command == MESSAGE_KEY_FINISH_ACTIVITY ||
       g_pacelet.activity_state == ActivityStateFinished) {
+    bool invite = !PACELET_SETTINGS_ONLY && saving_on_phone() && g_pacelet.finished_activity_id[0] &&
+        g_pacelet.usage_choice == UsageUnasked;
     pacelet_set_state(ActivityStateFinished);
     g_pacelet.finished_elapsed_s =
         g_pacelet.summary_moving_s > 0 ?
@@ -1004,6 +1090,14 @@ void activity_controller_handle_phone_activity_state(
     g_pacelet.recovery_phone_draft_available = false;
     g_pacelet.pending_command = 0;
     watch_services_clear_activity_state();
+    if (invite) {
+      // Hold the checkmark briefly after its animation. No recap action is
+      // queued, and the save button cannot double as a consent decision.
+      pacelet_set_overlay(OverlayNone);
+      g_pacelet.waiting_for_invitation = true;
+      s_invitation_timer = app_timer_register(1250, show_invitation, NULL);
+      if (!s_invitation_timer) show_invitation(NULL);
+    }
     return;
   }
 
@@ -1023,6 +1117,8 @@ void activity_controller_handle_phone_activity_state(
 }
 
 void activity_controller_deinit(void) {
+  if (s_invitation_timer) app_timer_cancel(s_invitation_timer);
+  s_invitation_timer = NULL;
   activity_controller_cancel_back_pause();
   cancel_countdown();
   hide_split_summary();
@@ -1030,6 +1126,16 @@ void activity_controller_deinit(void) {
 }
 
 void activity_controller_handle_back(void) {
+  if (g_pacelet.waiting_for_invitation) return;
+  if (g_pacelet.overlay == OverlayInvitation) {
+    if (g_pacelet.usage_info_page) {
+      g_pacelet.usage_info_page = 0;
+      watch_ui_mark_dirty();
+    } else {
+      answer_invitation(UsageDeclined);
+    }
+    return;
+  }
   if (g_pacelet.overlay == OverlayExit) {
     pacelet_set_overlay(OverlayNone);
   } else if (g_pacelet.overlay == OverlayFinish) {
@@ -1061,9 +1167,13 @@ void activity_controller_handle_back(void) {
   } else if (g_pacelet.activity_state == ActivityStateGps ||
              g_pacelet.activity_state == ActivityStateReady ||
              g_pacelet.activity_state == ActivityStateHistoryList) {
+    if (g_pacelet.activity_state == ActivityStateGps &&
+        g_pacelet.usage_choice == UsageAccepted && !g_pacelet.usage_choice_pending &&
+        g_pacelet.phone_connected) {
+      watch_services_send_command(MESSAGE_KEY_CANCEL_GPS_SEARCH);
+    }
     return_to_choose();
-  } else if (g_pacelet.upload_pending ||
-             g_pacelet.pending_command == MESSAGE_KEY_FINISH_ACTIVITY) {
+  } else if (g_pacelet.upload_pending || saving_on_phone()) {
     pacelet_set_overlay(OverlayExit);
   } else {
     window_stack_pop_all(true);

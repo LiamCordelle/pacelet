@@ -227,3 +227,26 @@ npm test
 pebble build
 npm run screenshots:emulator:all
 ```
+
+
+## Usage preference
+
+`USAGE_CHOICE` uses 0 for unasked, 1 for off and 2 for on. Only the phone
+can change an existing decision. A watch response fills a missing preference
+and receives the stored value back. Settings snapshots include that value
+on launch, reconnect and configuration save. Only changed selections leave
+the configuration form, so an unrelated save cannot replace a watch answer.
+
+The isolated sharing build uses `SHARING_CHOICE`, `SHARING_SIGNALS` and the
+`sharingChoice` form field. These keep delayed local preview messages separate.
+Choice values stay the same. Scope 3 stores a fresh calendar with its grant.
+
+The phone stores a scoped opt-in or a refusal under `paceletUsageChoice` separately from Strava settings and
+activity data. The [local telemetry engine](telemetry-architecture.md) builds
+independent distributions only for opted-in installations. The optional
+`telemetry_delivery.js` sender is disabled. In Dev sharing builds, `telemetry_outbox.js`
+stores up to ten eligible submissions inside the consent grant for seven days.
+The sender receives only methods for reading and updating that list. Local
+activity keys stay on the phone. A successful Strava upload or subsequent
+save can trigger one pending retry. See [Phase 5F](telemetry-worker-plan.md#5f-retry-interrupted-submissions). Local preview permission cannot enable
+external reports. Review consent and publish the policy before transmission.

@@ -394,3 +394,46 @@ run('a long diagnostic export remains bounded without dropping recorded metadata
   assert.strictEqual((page.tcx.match(/<pacelet:AccuracyMeters>/g) || []).length, 1500);
   assert.strictEqual((page.tcx.match(/<Track>/g) || []).length, 15);
 });
+
+run('privacy form only submits a changed decision and explains the preview', function() {
+  function submit(initial, selection) {
+    var html = ConfigPage.buildConfigHtml({}, [], '', initial);
+    assert.ok(html.includes('Privacy &amp; usage statistics'));
+    assert.ok(html.includes('No heart rate. No location data.'));
+    assert.ok(html.includes('4:40–4:49/km'));
+    assert.ok(html.includes('No statistics are sent'));
+    assert.ok(html.includes('value="' + initial + '" selected'));
+    var onSubmit;
+    var doc = {getElementById: function(id) {
+      if (id === 'settings') {
+        return {addEventListener: function(event, listener) { onSubmit = listener; }};
+      }
+      return {value: id === 'usageChoice' ? String(selection) : '', checked: false};
+    }};
+    require('vm').runInNewContext(html.split('<script>')[1].split('</script>')[0], {document: doc});
+    onSubmit({preventDefault: function() {}});
+    return ConfigPage.parseResponse(doc.location).usageChoice;
+  }
+  assert.strictEqual(submit(0, 0), undefined);
+  assert.strictEqual(submit(0, 1), 1);
+  assert.strictEqual(submit(1, 2), 2);
+  assert.strictEqual(submit(2, 1), 1);
+  assert.strictEqual(submit(2, 2), undefined);
+});
+
+run('phone settings show the current privacy policy offline before opting in', function() {
+  var policy = require('../tools/build_privacy')();
+  assert.strictEqual(require('../src/pkjs/privacy.json').html, policy,
+    'Refresh the offline policy with node tools/build_privacy.js');
+  assert.ok(policy.includes('No heart rate. No location data.'));
+  assert.ok(policy.includes('Contact Developer'));
+  assert.ok(policy.includes('GitHub Issues are public.'));
+  assert.ok(policy.includes('TCX files can include precise routes'));
+  assert.ok(policy.includes('Off stops counting and clears the usage counters'));
+  assert.ok(!/href=|src=|<script/i.test(policy));
+  [0, 1, 2].forEach(function(choice) {
+    var html = ConfigPage.buildConfigHtml({}, [], '', choice);
+    assert.ok(html.includes('<summary>Privacy policy and what we count</summary>'));
+    assert.ok(html.includes(policy));
+  });
+});

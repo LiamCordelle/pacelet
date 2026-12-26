@@ -1,0 +1,7 @@
+You can now share workout and app statistics with Liam Cordelle to help improve Pacelet. Sharing is off by default. To see what Pacelet sends or change your choice, open Pacelet settings in the Pebble phone app and find Privacy & usage statistics.
+
+If you opt in, Pacelet sends statistics such as activity type, rounded distance, pace or speed, exercise habits and feature use via Cloudflare after you save a workout. These statistics never include heart rate or location data. Cloudflare processes your IP address to deliver them. A later save or successful Strava upload can retry unsent statistics for up to seven days. Choose Off and save your settings to stop sharing and clear pending statistics.
+
+For privacy questions, data protection requests or complaints, select Contact Developer on Pacelet’s Pebble App Store listing. For general questions, suggestions and bug reports, use github.com/LiamCordelle/pacelet/issues. GitHub Issues are public. Please keep personal information out of issues.
+
+Optional Strava uploads require your own Strava API client. Pacelet stores the client secret and tokens in Pebble app settings on your phone.

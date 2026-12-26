@@ -5,6 +5,8 @@ var GpsService = require('./gps_service');
 var HistoryMessages = require('./history_messages');
 var Strava = require('./strava');
 var StravaService = require('./strava_service');
+var Telemetry = require('./telemetry');
+var TelemetryDelivery = require('./telemetry_delivery');
 var TrackerCore = require('./tracker_core');
 var projectRoute = require('./route_preview');
 
@@ -58,10 +60,33 @@ function sendMessage(dictionary, successMessage, failureMessage) {
   sendNextMessage();
 }
 
+var usageScope = require('./usage_scope');
+var sharing = usageScope.sharing === true;
+var choiceKey = sharing ? 'SHARING_CHOICE' : 'USAGE_CHOICE';
+var signalKey = sharing ? 'SHARING_SIGNALS' : 'USAGE_SIGNALS';
 var store = ActivityStore.createActivityStore({
+  sharing: sharing,
   storage: localStorage,
   normalizeSettings: Strava.copyDefaults,
   log: log
+});
+
+// Only the isolated package builder supplies a transport. The ordinary
+// and consent-review builds have no endpoint or release credentials.
+var usage = Telemetry.createTelemetry({
+  store: store,
+  nowMs: nowMs,
+  periodStore: sharing ? store : null,
+  delivery: sharing ? TelemetryDelivery.createBatchDelivery({
+    enabled: typeof usageScope.transport === 'function',
+    transport: usageScope.transport,
+    submissionStore: {
+      getSubmissions: store.getSubmissions,
+      saveHistoryQueue: store.saveHistoryQueue,
+      setSubmissions: store.setSubmissions
+    },
+    canSend: function() { return store.getUsageChoice() === 2; }
+  }) : null
 });
 
 var tracker = TrackerCore.createTrackerCore({
@@ -74,6 +99,7 @@ var recovery;
 
 function handleRecoveryPosition(position) {
   if (recovery && recovery.tryPendingResume(position)) {
+    usage.outcome('recovery', 'resumed');
     log('Recovered activity resumed after GPS lock');
     sendActivityStateToWatch('ACTIVITY RESUMED');
   }
@@ -86,6 +112,7 @@ var gps = GpsService.createGpsService({
   lockAccuracyM: TrackerCore.constants.LOCK_ACCURACY_M,
   nowMs: nowMs,
   log: log,
+  onAcquisition: usage.acquisition,
   onPosition: handleRecoveryPosition
 });
 
@@ -105,10 +132,12 @@ var strava = StravaService.createStravaService({
   store: store,
   request: StravaService.createHttpRequest(XMLHttpRequest),
   log: log,
-  onActivityUpdate: function(activityId) {
+  onActivityUpdate: function(activityId, patch) {
+    usage.outcome('strava', patch.stravaStatus);
+    if (patch.stravaStatus === 'uploaded') { usage.uploaded(activityId); }
     if (activityId === finishingActivityId) { return; }
     var activity = store.getActivity(activityId);
-    log('Strava activity updated: ' + activityId);
+    log('Strava activity updated');
     sendUploadStateToWatch(activity);
     sendHistoryToWatch(HistoryMessages.activityStatusMessage(activity));
   }
@@ -131,18 +160,12 @@ function sendUploadStateToWatch(activity) {
 }
 
 function sendSettingsToWatch() {
-  var settings = store.getSettings();
-  sendMessage({
-    DARK_MODE: 0,
-    MOTION_MODE: settings.motionMode,
-    HR_ZONE_1_BPM: settings.hrZone1Bpm,
-    HR_ZONE_2_BPM: settings.hrZone2Bpm,
-    HR_ZONE_3_BPM: settings.hrZone3Bpm
-  }, null, 'Settings send failed');
+  sendMessage(addSettingsToDictionary({}), null, 'Settings send failed');
 }
 
 function addSettingsToDictionary(dictionary) {
   var settings = store.getSettings();
+  dictionary[choiceKey] = store.getUsageChoice();
   dictionary.DARK_MODE = 0;
   dictionary.MOTION_MODE = settings.motionMode;
   dictionary.HR_ZONE_1_BPM = settings.hrZone1Bpm;
@@ -179,6 +202,7 @@ function startActivity(typeValue) {
   if (!started) {
     return;
   }
+  usage.start();
   recovery.recordStarted();
   gps.start();
   gps.sendActivityUpdate(true);
@@ -239,6 +263,7 @@ function resumeRecoveredActivity(activityId) {
     return;
   }
   if (result === 'resumed') {
+    usage.outcome('recovery', 'resumed');
     gps.start();
     gps.sendActivityUpdate(true);
     sendActivityStateToWatch('ACTIVITY RESUMED');
@@ -253,6 +278,7 @@ function discardRecoveredActivity(activityId) {
     return;
   }
   if (recovery.discard(activityId)) {
+    usage.outcome('recovery', 'discarded');
     gps.stopIfIdle();
     sendActivityStateToWatch('ACTIVITY DISCARDED');
   } else {
@@ -301,10 +327,24 @@ function finishActivity(activityId, pauseWindows) {
     return;
   }
 
+  var recovered = recovery.isRecoveryPending();
   recovery.checkpoint();
   finishedActivity = tracker.finishActivity(gps.getLatestPosition());
   saved = store.saveActivity(finishedActivity);
   recovery.recordFinished(saved);
+  var diagnostics = finishedActivity.gpsDiagnostics;
+  var counts = diagnostics && diagnostics.counts || {};
+  // The watch must pause to finish. Exclude time in the confirmation UI
+  // and count only interruptions that ended in a resume.
+  var end = finishedActivity.pausedAt || finishedActivity.finishedAt;
+  var elapsed = Math.round((end - finishedActivity.startedAt) / 1000);
+  var windows = finishedActivity.watchPauseWindows;
+  var pauses = windows ? windows.length : counts.pause || 0;
+  if (finishedActivity.paused && pauses) { pauses--; }
+  usage.finish(saved, finishedActivity.type, finishedActivity.summaryDistanceM,
+    finishedActivity.movingTimeS, elapsed, pauses,
+    counts.gap || 0, counts.recovered || 0, finishedActivity.id);
+  if (saved && recovered) { usage.outcome('recovery', 'saved'); }
   if (!saved) {
     recovery.restore();
     sendActivityStateToWatch('SAVE FAILED');
@@ -354,13 +394,12 @@ function openConfiguration(notice) {
 
   if (pendingExport) {
     url = ConfigPage.buildExportUrl(pendingExport);
-    log('Opening pending TCX export page for ' + pendingExport.id +
-        ' from configuration (' + url.length + ' chars)');
+    log('Opening pending TCX export page');
     Pebble.openURL(url);
     return;
   }
   if (pendingId) {
-    log('Clearing stale pending TCX export for missing activity ' + pendingId);
+    log('Clearing stale pending TCX export');
     store.clearPendingTcxExport();
     notice = notice || 'Pending TCX export was not found.';
   }
@@ -368,13 +407,21 @@ function openConfiguration(notice) {
   url = ConfigPage.buildConfigUrl(
     store.getSettings(),
     store.activitySummaries(),
-    notice || ''
+    notice || '',
+    store.getUsageChoice(),
+    store.historyUsed()
   );
   log('Opening Pacelet config page (' + url.length + ' chars)');
   Pebble.openURL(url);
 }
 
 function prepareActivityTcx(activity, source) {
+  var result = queueActivityTcx(activity, source);
+  usage.outcome('tcx', result.ok ? 'prepared' : 'failed');
+  return result;
+}
+
+function queueActivityTcx(activity, source) {
   if (!activity) {
     log('TCX export failed: activity not found');
     return {
@@ -387,8 +434,10 @@ function prepareActivityTcx(activity, source) {
     return { ok: false, message: 'Track archived to Strava. Export it from Strava.' };
   }
 
-  store.setPendingTcxExport(activity.id);
-  log('Prepared TCX export from ' + source + ' (' + activity.id + ')');
+  if (!store.setPendingTcxExport(activity.id)) {
+    return { ok: false, message: 'Could not prepare TCX export.' };
+  }
+  log('Prepared TCX export from ' + source);
   return {
     ok: true,
     message: 'TCX ready. Open settings on phone.'
@@ -406,6 +455,7 @@ function exportHistoryTcx(index) {
 }
 
 function retryStravaUpload(activityId) {
+  usage.outcome('strava', 'retry');
   var activity = store.getActivity(activityId);
   var result = strava.retryActivity(activity);
   log(result.message);
@@ -413,6 +463,7 @@ function retryStravaUpload(activityId) {
 }
 
 function retryHistoryStrava(index) {
+  usage.outcome('strava', 'retry');
   var activity = HistoryMessages.selectedActivity(store.getActivities(), index);
   var result;
   if (!activity) {
@@ -422,8 +473,7 @@ function retryHistoryStrava(index) {
     return;
   }
 
-  log('Watch requested Strava retry for history index ' + index +
-      ' (' + activity.id + ')');
+  log('Watch requested Strava retry');
   result = strava.retryActivity(activity);
   log(result.message);
   sendHistoryToWatch(result.message);
@@ -450,12 +500,9 @@ function saveConfiguration(payload) {
   strava.exchangeAuthorizationCode(function(authErr) {
     var currentSettings = store.getSettings();
     if (authErr) {
-      log(authErr.message);
+      log('Strava authorization failed');
       if (hadAuthorizationCode) {
-        log(
-          authErr.message +
-          '. Authorization codes are short-lived and single-use; generate a fresh code and try again.'
-        );
+        log('Generate a fresh authorization code and try again.');
       }
     } else if (hadAuthorizationCode &&
         currentSettings.stravaRefreshToken) {
@@ -491,6 +538,26 @@ function handleConfigPayload(payload) {
     );
     return;
   }
+  var choice = sharing ? payload.sharingChoice : payload.usageChoice;
+  var includeHistory = sharing && usageScope.settingsOnly && choice === 3 && !store.historyUsed();
+  if (includeHistory) { choice = 2; }
+  if (choice === 1 || choice === 2) {
+    if (choice === 1 || store.getUsageChoice() !== 2) { usage.reset(); }
+    if (!store.setUsageChoice(choice)) {
+      sendSettingsToWatch();
+      openConfiguration('Could not save your privacy choice. Check phone storage and try again.');
+      return;
+    }
+    if (includeHistory && !usage.shareHistory()) {
+      sendSettingsToWatch();
+      openConfiguration('Sharing is on for future activities. Recent activities could not be queued. Check phone storage and try again.');
+      return;
+    }
+    if (!hasSettingsPayload(payload)) {
+      sendSettingsToWatch();
+      return;
+    }
+  }
   if (!hasSettingsPayload(payload)) {
     log(
       'No settings or activity action was received.'
@@ -502,12 +569,23 @@ function handleConfigPayload(payload) {
 }
 
 function handleAppMessage(payload) {
+  if (payload[choiceKey] === 1 || payload[choiceKey] === 2) {
+    // Watch invitations can answer only an open question. A delayed retry
+    // must never override an explicit preference on the phone.
+    var reply = {};
+    reply[choiceKey] = usageScope.settingsOnly && payload[choiceKey] === 2 ? store.getUsageChoice() :
+      store.answerUsageInvitation(payload[choiceKey]);
+    sendMessage(reply);
+  }
+  if (payload[signalKey]) { usage.signals(payload[signalKey]); }
+  if (payload.CANCEL_GPS_SEARCH) { gps.cancelSearch(payload.GPS_REQUEST_ID); }
   if (payload.REQUEST_GPS) {
     gps.start(payload.GPS_REQUEST_ID);
   }
   if (payload.REQUEST_ROUTE) {
     var activity = tracker.getActiveActivity();
     if (activity && activity.id === payload.ACTIVITY_ID) {
+      usage.feature('route');
       sendMessage({
         ACTIVITY_ID: activity.id,
         ROUTE_POINTS: projectRoute(activity.points)
@@ -523,6 +601,7 @@ function handleAppMessage(payload) {
     if (!tracker.getActiveActivity()) sendUploadStateToWatch(store.getActivities()[0]);
   }
   if (payload.REQUEST_HISTORY) {
+    usage.feature('history');
     log('Watch requested activity history');
     sendHistoryToWatch('History refreshed.');
   }
@@ -561,6 +640,16 @@ function handleAppMessage(payload) {
 
 Pebble.addEventListener('ready', function() {
   log('Pacelet ready');
+  usage.ready();
+  if (store.getUsageChoice() === 2) {
+    var preferences = store.getSettings();
+    var platform = navigator.platform;
+    var os = platform === 'Android' ? 'android' :
+      platform === 'iPhone' || platform === 'iPad' ? 'ios' : '';
+    usage.settings(preferences.motionMode, preferences.stravaEnabled,
+      Strava.isConfigured(preferences), preferences.stravaAutoUpload, os);
+    if (restoredActivity) { usage.outcome('recovery', 'offered'); }
+  }
   if (restoredActivity) {
     gps.start();
   }
@@ -586,7 +675,7 @@ Pebble.addEventListener('webviewclosed', function(event) {
     }
     handleConfigPayload(payload);
   } catch (err) {
-    log('Config parse failed: ' + err);
+    log('Config parse failed');
   }
 });
 

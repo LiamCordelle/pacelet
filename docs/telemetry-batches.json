@@ -1,0 +1,505 @@
+{
+  "running": {
+    "schema": 3,
+    "counters": [
+      {
+        "metric": "activity",
+        "bin": "running",
+        "count": 1
+      },
+      {
+        "metric": "app_version",
+        "bin": "0.11.0",
+        "count": 1
+      },
+      {
+        "metric": "consecutive_months",
+        "bin": "1",
+        "count": 1
+      },
+      {
+        "metric": "consecutive_weeks",
+        "bin": "1",
+        "count": 1
+      },
+      {
+        "metric": "distance",
+        "bin": "5km",
+        "count": 1,
+        "activity": "running"
+      },
+      {
+        "metric": "elapsed_duration",
+        "bin": "25min",
+        "count": 1,
+        "activity": "running"
+      },
+      {
+        "metric": "feature",
+        "bin": "laps",
+        "count": 1
+      },
+      {
+        "metric": "first_sport",
+        "bin": "running",
+        "count": 1
+      },
+      {
+        "metric": "gps",
+        "bin": "locked",
+        "count": 1
+      },
+      {
+        "metric": "gps_gaps",
+        "bin": "none",
+        "count": 1
+      },
+      {
+        "metric": "gps_lock",
+        "bin": "5_15s",
+        "count": 1
+      },
+      {
+        "metric": "gps_recoveries",
+        "bin": "none",
+        "count": 1
+      },
+      {
+        "metric": "laps_view",
+        "bin": "under_5s",
+        "count": 1
+      },
+      {
+        "metric": "lifetime_milestone",
+        "bin": "1",
+        "count": 1
+      },
+      {
+        "metric": "monthly_active",
+        "bin": "active",
+        "count": 1
+      },
+      {
+        "metric": "months_since_first",
+        "bin": "0",
+        "count": 1
+      },
+      {
+        "metric": "motion",
+        "bin": "full",
+        "count": 1
+      },
+      {
+        "metric": "moving_duration",
+        "bin": "25min",
+        "count": 1,
+        "activity": "running"
+      },
+      {
+        "metric": "pace",
+        "bin": "4:40-4:49/km",
+        "count": 1,
+        "activity": "running"
+      },
+      {
+        "metric": "paused_percent",
+        "bin": "5",
+        "count": 1,
+        "activity": "running"
+      },
+      {
+        "metric": "pauses",
+        "bin": "1",
+        "count": 1,
+        "activity": "running"
+      },
+      {
+        "metric": "platform",
+        "bin": "android",
+        "count": 1
+      },
+      {
+        "metric": "save",
+        "bin": "saved",
+        "count": 1
+      },
+      {
+        "metric": "strava_auto",
+        "bin": "no",
+        "count": 1
+      },
+      {
+        "metric": "strava_configured",
+        "bin": "no",
+        "count": 1
+      },
+      {
+        "metric": "strava_enabled",
+        "bin": "no",
+        "count": 1
+      },
+      {
+        "metric": "weekday",
+        "bin": "mon",
+        "count": 1
+      },
+      {
+        "metric": "weekly_active",
+        "bin": "active",
+        "count": 1
+      }
+    ]
+  },
+  "walking": {
+    "schema": 3,
+    "counters": [
+      {
+        "metric": "activity",
+        "bin": "walking",
+        "count": 1
+      },
+      {
+        "metric": "app_version",
+        "bin": "0.11.0",
+        "count": 1
+      },
+      {
+        "metric": "consecutive_months",
+        "bin": "1",
+        "count": 1
+      },
+      {
+        "metric": "consecutive_weeks",
+        "bin": "1",
+        "count": 1
+      },
+      {
+        "metric": "distance",
+        "bin": "4km",
+        "count": 1,
+        "activity": "walking"
+      },
+      {
+        "metric": "elapsed_duration",
+        "bin": "45min",
+        "count": 1,
+        "activity": "walking"
+      },
+      {
+        "metric": "feature",
+        "bin": "route",
+        "count": 1
+      },
+      {
+        "metric": "first_sport",
+        "bin": "walking",
+        "count": 1
+      },
+      {
+        "metric": "gps",
+        "bin": "locked",
+        "count": 1
+      },
+      {
+        "metric": "gps_gaps",
+        "bin": "one",
+        "count": 1
+      },
+      {
+        "metric": "gps_lock",
+        "bin": "5_15s",
+        "count": 1
+      },
+      {
+        "metric": "gps_recoveries",
+        "bin": "one",
+        "count": 1
+      },
+      {
+        "metric": "lifetime_milestone",
+        "bin": "1",
+        "count": 1
+      },
+      {
+        "metric": "monthly_active",
+        "bin": "active",
+        "count": 1
+      },
+      {
+        "metric": "months_since_first",
+        "bin": "0",
+        "count": 1
+      },
+      {
+        "metric": "motion",
+        "bin": "full",
+        "count": 1
+      },
+      {
+        "metric": "moving_duration",
+        "bin": "40min",
+        "count": 1,
+        "activity": "walking"
+      },
+      {
+        "metric": "pace",
+        "bin": "11:30-11:39/km",
+        "count": 1,
+        "activity": "walking"
+      },
+      {
+        "metric": "paused_percent",
+        "bin": "5",
+        "count": 1,
+        "activity": "walking"
+      },
+      {
+        "metric": "pauses",
+        "bin": "2",
+        "count": 1,
+        "activity": "walking"
+      },
+      {
+        "metric": "platform",
+        "bin": "ios",
+        "count": 1
+      },
+      {
+        "metric": "route_view",
+        "bin": "5_15s",
+        "count": 1
+      },
+      {
+        "metric": "save",
+        "bin": "saved",
+        "count": 1
+      },
+      {
+        "metric": "strava_auto",
+        "bin": "no",
+        "count": 1
+      },
+      {
+        "metric": "strava_configured",
+        "bin": "no",
+        "count": 1
+      },
+      {
+        "metric": "strava_enabled",
+        "bin": "no",
+        "count": 1
+      },
+      {
+        "metric": "weekday",
+        "bin": "mon",
+        "count": 1
+      },
+      {
+        "metric": "weekly_active",
+        "bin": "active",
+        "count": 1
+      }
+    ]
+  },
+  "cycling": {
+    "schema": 3,
+    "counters": [
+      {
+        "metric": "activity",
+        "bin": "cycling",
+        "count": 1
+      },
+      {
+        "metric": "app_version",
+        "bin": "0.11.0",
+        "count": 1
+      },
+      {
+        "metric": "consecutive_months",
+        "bin": "1",
+        "count": 1
+      },
+      {
+        "metric": "consecutive_weeks",
+        "bin": "1",
+        "count": 1
+      },
+      {
+        "metric": "distance",
+        "bin": "32km",
+        "count": 1,
+        "activity": "cycling"
+      },
+      {
+        "metric": "elapsed_duration",
+        "bin": "80min",
+        "count": 1,
+        "activity": "cycling"
+      },
+      {
+        "metric": "first_sport",
+        "bin": "cycling",
+        "count": 1
+      },
+      {
+        "metric": "gps",
+        "bin": "locked",
+        "count": 1
+      },
+      {
+        "metric": "gps_gaps",
+        "bin": "none",
+        "count": 1
+      },
+      {
+        "metric": "gps_lock",
+        "bin": "5_15s",
+        "count": 1
+      },
+      {
+        "metric": "gps_recoveries",
+        "bin": "none",
+        "count": 1
+      },
+      {
+        "metric": "lifetime_milestone",
+        "bin": "1",
+        "count": 1
+      },
+      {
+        "metric": "monthly_active",
+        "bin": "active",
+        "count": 1
+      },
+      {
+        "metric": "months_since_first",
+        "bin": "0",
+        "count": 1
+      },
+      {
+        "metric": "motion",
+        "bin": "key_moments",
+        "count": 1
+      },
+      {
+        "metric": "moving_duration",
+        "bin": "80min",
+        "count": 1,
+        "activity": "cycling"
+      },
+      {
+        "metric": "paused_percent",
+        "bin": "0",
+        "count": 1,
+        "activity": "cycling"
+      },
+      {
+        "metric": "pauses",
+        "bin": "0",
+        "count": 1,
+        "activity": "cycling"
+      },
+      {
+        "metric": "platform",
+        "bin": "android",
+        "count": 1
+      },
+      {
+        "metric": "save",
+        "bin": "saved",
+        "count": 1
+      },
+      {
+        "metric": "speed",
+        "bin": "24kmh",
+        "count": 1,
+        "activity": "cycling"
+      },
+      {
+        "metric": "strava_auto",
+        "bin": "no",
+        "count": 1
+      },
+      {
+        "metric": "strava_configured",
+        "bin": "no",
+        "count": 1
+      },
+      {
+        "metric": "strava_enabled",
+        "bin": "no",
+        "count": 1
+      },
+      {
+        "metric": "weekday",
+        "bin": "mon",
+        "count": 1
+      },
+      {
+        "metric": "weekly_active",
+        "bin": "active",
+        "count": 1
+      }
+    ]
+  },
+  "usage": {
+    "schema": 3,
+    "counters": [
+      {
+        "metric": "app_version",
+        "bin": "0.11.0",
+        "count": 1
+      },
+      {
+        "metric": "connection",
+        "bin": "reconnected",
+        "count": 2
+      },
+      {
+        "metric": "feature",
+        "bin": "button_guide",
+        "count": 1
+      },
+      {
+        "metric": "feature",
+        "bin": "history",
+        "count": 1
+      },
+      {
+        "metric": "feature",
+        "bin": "history_detail",
+        "count": 1
+      },
+      {
+        "metric": "motion",
+        "bin": "full",
+        "count": 1
+      },
+      {
+        "metric": "platform",
+        "bin": "android",
+        "count": 1
+      },
+      {
+        "metric": "strava_auto",
+        "bin": "no",
+        "count": 1
+      },
+      {
+        "metric": "strava_configured",
+        "bin": "no",
+        "count": 1
+      },
+      {
+        "metric": "strava_enabled",
+        "bin": "no",
+        "count": 1
+      },
+      {
+        "metric": "tcx",
+        "bin": "prepared",
+        "count": 1
+      }
+    ]
+  }
+}

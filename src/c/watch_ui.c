@@ -20,7 +20,7 @@
 // All animations consume view snapshots. Sensor data and controller timers are
 // authoritative; frame callbacks never mutate recording state.
 typedef enum { ScenePicker, SceneGps, SceneCountdown, SceneLive, SceneLaps,
-  SceneZones, SceneHeart, SceneRoute, SceneRecap, SceneUpload, SceneHistory, SceneDetail, SceneRecovery } Scene;
+  SceneZones, SceneHeart, SceneRoute, SceneSaving, SceneSaved, SceneRecap, SceneUpload, SceneHistory, SceneDetail, SceneRecovery } Scene;
 typedef struct {
   PaceletModel model;
   int32_t elapsed;
@@ -28,7 +28,7 @@ typedef struct {
   Scene scene;
 } WatchView;
 typedef enum { FxNone, FxPick, FxOrbit, FxFix, FxLock, FxCount, FxStart,
-  FxPush, FxSheet, FxSplitOut, FxPause, FxSave, FxZone, FxHr, FxUpload } Effect;
+  FxPush, FxSheet, FxSplitOut, FxPause, FxSaving, FxSave, FxZone, FxHr, FxUpload } Effect;
 static struct {
   Window *window;
   Layer *content, *overlay, *header, *rail;
@@ -40,7 +40,7 @@ static struct {
   int progress, radius_from, radius_to, orbit_angle, picker_from_y;
   bool loaded, focused;
 } s_ui;
-enum { I_NONE,I_UP,I_DOWN,I_PLAY,I_PAUSE,I_STOP,I_CHECK,I_BACK,I_DELETE,I_PAGES,I_FILE,I_RETRY };
+enum { I_NONE,I_UP,I_DOWN,I_PLAY,I_PAUSE,I_STOP,I_CHECK,I_BACK,I_DELETE,I_PAGES,I_FILE,I_INFO,I_RETRY };
 static int pb_dy;
 static int pb_clamp(int v,int low,int high){return v<low?low:v>high?high:v;}
 static int pb_lerp(int a,int b,int p){return a+(b-a)*p/1000;}
@@ -99,6 +99,12 @@ static void pb_icon(GContext*c,int icon,int cy,GColor ink){
      }
    }
    break;
+ case I_INFO:
+   graphics_context_set_stroke_color(c,ink);
+   graphics_draw_circle(c,GPoint(190,cy+pb_dy),7);
+   pb_fill(c,189,cy-4,2,2,ink,0);
+   pb_fill(c,189,cy,2,5,ink,0);
+   break;
  case I_FILE:pb_line(c,186,cy-7,194,cy-7,ink,1);pb_line(c,194,cy-7,194,cy+7,ink,1);pb_line(c,194,cy+7,186,cy+7,ink,1);pb_line(c,186,cy+7,186,cy-7,ink,1);pb_line(c,188,cy-2,192,cy-2,ink,1);pb_line(c,188,cy+2,192,cy+2,ink,1);break;
  case I_RETRY:graphics_context_set_stroke_color(c,ink);graphics_context_set_stroke_width(c,2);graphics_draw_arc(c,GRect(185,cy-5,11,11),GOvalScaleModeFitCircle,DEG_TO_TRIGANGLE(45),DEG_TO_TRIGANGLE(320));pb_line(c,194,cy-5,194,cy,ink,2);pb_line(c,194,cy-5,189,cy-5,ink,2);break;
  default:break;
@@ -133,9 +139,10 @@ static Scene scene_for(const PaceletModel*m) {
         default: return SceneLive;
       }
     case ActivityStateFinished:
+      if (m->pending_command) return SceneSaving;
+      if (m->waiting_for_invitation || m->overlay == OverlayInvitation) return SceneSaved;
       return (m->finished_strava_status == HistoryStravaUploading ||
-              m->finished_strava_status == HistoryStravaProcessing) &&
-              !m->pending_command ? SceneUpload : SceneRecap;
+              m->finished_strava_status == HistoryStravaProcessing) ? SceneUpload : SceneRecap;
     case ActivityStateHistoryList:return SceneHistory;
     case ActivityStateHistoryDetail:return SceneDetail;
     default:return SceneRecovery;
@@ -415,6 +422,23 @@ static void recovery(GContext*c,const WatchView*v) {
   snprintf(line,sizeof(line),"%s km on phone",distance);pb_text(c,line,FONT_KEY_GOTHIC_18,8,157,164,27,PB_MUTED,GTextAlignmentLeft);
   pb_text(c,v->model.recovery_message,FONT_KEY_GOTHIC_14_BOLD,8,183,164,38,PB_MUTED,GTextAlignmentLeft);
 }
+static void saving(GContext *c, const WatchView *v) {
+  // Match the circle and baseline of the Saved checkmark.
+  pb_fill(c,48,42,84,84,PB_SAND,42);
+  for (int i=0;i<3;i++) {
+    int phase=s_ui.effect==FxSaving ? s_ui.progress-200*i : 0;
+    int lift=phase>0 && phase<400 ? (phase<200 ? phase : 400-phase)/25 : 0;
+    pb_fill(c,69+17*i,80-lift,8,8,PB_INK,4);
+  }
+  pb_text(c,"Saving...",FONT_KEY_GOTHIC_28_BOLD,8,146,164,38,PB_INK,GTextAlignmentCenter);
+  if (!v->model.phone_connected)
+    pb_text(c,"Waiting for phone",FONT_KEY_GOTHIC_18,8,184,164,27,PB_MUTED,GTextAlignmentCenter);
+}
+static void saved(GContext *c) {
+    pb_fill(c,0,22,180,206,PB_PAPER,0);pb_fill(c,48,42,84,84,PB_SAND,42);
+    pb_line(c,65,83,83,101,PB_INK,4);pb_line(c,83,101,118,56,PB_INK,4);
+    pb_text(c,"Saved",FONT_KEY_GOTHIC_28_BOLD,8,146,164,38,PB_INK,GTextAlignmentCenter);
+}
 static void upload(GContext*c) {
   pb_fill(c,24,57,132,67,PB_SAND,5);
   pb_line(c,60,105,60,77,PB_INK,3);pb_line(c,60,77,52,85,PB_INK,3);pb_line(c,60,77,68,85,PB_INK,3);
@@ -434,6 +458,8 @@ static void content(GContext*c,const WatchView*v) {
     case SceneZones:zones(c,v);break;
     case SceneHeart:heart_page(c,v);break;
     case SceneRoute:route_page(c,v);break;
+    case SceneSaved:saved(c);break;
+    case SceneSaving:saving(c,v);break;
     case SceneRecap:live(c,v,true);break;
     case SceneUpload:upload(c);break;
     case SceneHistory:history(c,v);break;
@@ -456,9 +482,50 @@ static void split(GContext*c,const WatchView*v) {
   if(v->model.previous_split_s>0&&v->model.activity_type!=ActivityTypeCycling)PB_LABEL(c,"THAN THE PREVIOUS KM",19,158,150,PB_MUTED);
   hr_band(c,v,false);
 }
+static void usage_invitation(GContext *c, int page) {
+  pb_fill(c, 0, 22, 180, 206, PB_PAPER, 0);
+  if (!page) {
+    pb_fill(c, 0, 22, 180, 63, PB_SAND, 0);
+    pb_text(c, "Help improve\nPacelet?", FONT_KEY_GOTHIC_24_BOLD,
+            8, 24, 134, 58, PB_INK, GTextAlignmentLeft);
+    pb_text(c, "Count exercise\nand app use on\nyour phone?", FONT_KEY_GOTHIC_18,
+            8, 86, 130, 61, PB_INK, GTextAlignmentLeft);
+    pb_fill(c, 8, 149, 164, 1, PB_RULE, 0);
+    pb_text(c, "No heart rate or\nlocation data.", FONT_KEY_GOTHIC_18,
+            8, 150, 130, 46, PB_MUTED, GTextAlignmentLeft);
+    const char *labels[] = {"YES", "MORE", "NO"};
+    for (int i = 0; i < 3; i++) {
+      pb_text(c, labels[i], FONT_KEY_GOTHIC_14_BOLD, 134, 48 + i * 57,
+              39, 18, PB_INK, GTextAlignmentRight);
+    }
+    PB_LABEL(c, "PRIVACY IN APP SETTINGS", 8, 203, 164, PB_COPPER);
+    return;
+  }
+
+  static const char *const titles[] = {"What we count", "What stays private", "Your choice"};
+  static const char *const details[] = {
+    "Rounded distance,\npace, speed, time,\npauses and habits.\nAlso app features,\nsettings, GPS lock\nand upload results.",
+    "No heart rate, steps,\nhealth data, routes,\ncoordinates or other\nlocation data. No\naccount, watch or\nuser IDs.",
+    "Local preview only.\nNo stats are sent.\nTo learn more or turn\nthis off, open Pacelet\nsettings in the Pebble\napp on your phone."
+  };
+  pb_fill(c, 0, 22, 180, 44, PB_SAND, 0);
+  pb_text(c, titles[page-1], FONT_KEY_GOTHIC_18_BOLD, 8, 31, 164, 27,
+          PB_INK, GTextAlignmentLeft);
+  pb_text(c, details[page-1], FONT_KEY_GOTHIC_18, 8, 71, 164, 125,
+          PB_INK, GTextAlignmentLeft);
+  for (int i = 0; i < USAGE_INFO_PAGES; i++) {
+    pb_fill(c, 8 + 56*i, 199, 52, 3, i == page-1 ? PB_COPPER : PB_RULE, 0);
+  }
+  PB_LABEL(c, "BACK TO QUESTION", 8, 205, 164, PB_MUTED);
+}
+
 static void sheet(GContext*c,const WatchView*v) {
   PaceletOverlay overlay=v->model.overlay;if(overlay==OverlayNone)return;
   if(overlay==OverlaySplit){split(c,v);return;}
+  if (overlay == OverlayInvitation) {
+    usage_invitation(c, v->model.usage_info_page);
+    return;
+  }
   bool leave=overlay==OverlayExit,discard=overlay==OverlayDiscard;
   pb_fill(c,0,22,180,206,PB_PAPER,0);pb_fill(c,8,39,164,4,leave?PB_SAND:PB_CORAL,0);
   pb_text(c,leave?(v->model.upload_pending?"Upload in\nprogress":"Saving on\nphone"):discard?"Delete activity?":"Finish activity?",FONT_KEY_GOTHIC_28_BOLD,8,57,164,68,PB_INK,GTextAlignmentLeft);
@@ -483,11 +550,9 @@ static void render_content(GContext*c,int origin) {
     int a=pb_clamp(s_ui.progress*1000/450,0,1000);pb_line(c,65,83,65+18*a/1000,83+18*a/1000,PB_INK,4);if(a>450)pb_line(c,83,101,83+(a-450)*35/550,101-(a-450)*45/550,PB_INK,4);
     pb_text(c,"Saved",FONT_KEY_GOTHIC_28_BOLD,8,146,164,38,PB_INK,GTextAlignmentCenter);
   }else if(s_ui.effect==FxSave){
-    pb_fill(c,0,22,180,206,PB_PAPER,0);pb_fill(c,48,42,84,84,PB_SAND,42);
-    pb_line(c,65,83,83,101,PB_INK,4);pb_line(c,83,101,118,56,PB_INK,4);
-    pb_text(c,"Saved",FONT_KEY_GOTHIC_28_BOLD,8,146,164,38,PB_INK,GTextAlignmentCenter);
+    saved(c);
     int q=pb_clamp((s_ui.progress-450)*1000/550,0,1000);
-    pb_dy=origin+(1000-pb_ease(q))*206/1000;content(c,&s_ui.view);
+    if(s_ui.view.scene!=SceneSaved){pb_dy=origin+(1000-pb_ease(q))*206/1000;content(c,&s_ui.view);}
   }else content(c,&s_ui.view);
   pb_dy=origin;
   if(s_ui.effect==FxPause&&s_ui.progress<1000)pb_fill(c,0,110,180*(1000-e)/1000,2,PB_AMBER,0);
@@ -509,6 +574,11 @@ static void draw_header(Layer*layer,GContext*c) {
   if(m->overlay==OverlayFinish)snprintf(status,sizeof(status),"FINISH?");
   if(m->overlay==OverlayDiscard)snprintf(status,sizeof(status),"DELETE?");
   if(m->overlay==OverlaySplit)snprintf(status,sizeof(status),"SPLIT");
+  if (m->overlay == OverlayInvitation) {
+    mode = "PACELET";
+    if (m->usage_info_page) snprintf(status, sizeof(status), "%d / %d", m->usage_info_page, USAGE_INFO_PAGES);
+    else snprintf(status, sizeof(status), "PRIVACY");
+  }
   PB_LABEL(c,mode,7,1,54,PB_INK);pb_text(c,clock,FONT_KEY_GOTHIC_18_BOLD,55,-3,70,23,PB_INK,GTextAlignmentCenter);pb_text(c,status,FONT_KEY_GOTHIC_14_BOLD,120,1,54,18,PB_MUTED,GTextAlignmentRight);
   pb_fill(c,0,20,180,2,m->overlay==OverlayFinish||m->overlay==OverlayDiscard?PB_CORAL:m->activity_state==ActivityStatePaused?PB_AMBER:PB_COPPER,0);
 }
@@ -524,6 +594,16 @@ typedef struct {
 
 static ButtonActions button_actions(const WatchView *v) {
   const PaceletModel *m = &v->model;
+  if (m->overlay == OverlayInvitation) {
+    if (!m->usage_info_page) {
+      return (ButtonActions){.up = {I_CHECK, "Yes, share"}, .select = {I_INFO, "Learn more"},
+        .down = {I_DELETE, "No thanks"}, .back = "No thanks"};
+    }
+    ButtonActions actions = {.select = {I_BACK, "Question"}, .back = "Question"};
+    if (m->usage_info_page > 1) actions.up = (RailAction){I_UP, "Previous"};
+    if (m->usage_info_page < USAGE_INFO_PAGES) actions.down = (RailAction){I_DOWN, "Next"};
+    return actions;
+  }
   if (m->overlay == OverlayFinish) {
     return (ButtonActions){.up = {I_CHECK, "Save activity"},
       .down = {I_BACK, "Keep activity"}, .back = "Cancel"};
@@ -536,8 +616,7 @@ static ButtonActions button_actions(const WatchView *v) {
     return (ButtonActions){.up = {I_DELETE, "Leave app"},
       .down = {I_BACK, "Stay"}, .back = "Stay"};
   }
-  if (m->activity_state == ActivityStateFinished &&
-      m->pending_command == MESSAGE_KEY_FINISH_ACTIVITY) {
+  if (v->scene == SceneSaving) {
     return (ButtonActions){.back = "Leave options"};
   }
   if (live_state(m->activity_state)) {
@@ -723,10 +802,12 @@ void watch_ui_mark_dirty(void) {
     else if(next->scene==SceneGps&&next->model.gps_state==GpsStateLocked&&previous->model.gps_state!=GpsStateLocked){effect=FxLock;duration=480;}
     else if(next->model.overlay!=OverlayNone){effect=FxSheet;duration=next->model.overlay==OverlaySplit?280:240;}
     else if(previous->model.overlay==OverlaySplit&&!state_change){effect=FxSplitOut;duration=240;}
+    else if(next->scene==SceneSaving){effect=FxSaving;duration=720;}
+    else if(next->scene==SceneSaved){effect=FxSave;duration=760;}
     else if(next->scene==SceneUpload){effect=FxUpload;duration=720;}
     else if(next->scene==SceneCountdown){effect=FxCount;duration=1000;}
     else if(next->model.activity_state==ActivityStateActive&&previous->scene==SceneCountdown){effect=FxStart;duration=440;}
-    else if(next->scene==SceneRecap&&next->model.pending_command==0&&previous->model.pending_command!=0){effect=FxSave;duration=760;}
+    else if(next->scene==SceneRecap&&previous->scene==SceneSaving){effect=FxSave;duration=760;}
     else if(next->scene==ScenePicker&&previous->scene==ScenePicker){effect=FxPick;duration=240;}
     else if(live_state(next->model.activity_state)&&live_state(previous->model.activity_state)&&state_change){effect=FxPause;duration=200;}
     else if(next->scene!=previous->scene){effect=FxPush;duration=240;}
@@ -736,7 +817,6 @@ void watch_ui_mark_dirty(void) {
     if(next->scene==SceneGps&&next->model.gps_state!=previous->model.gps_state){s_ui.from=*previous;s_ui.radius_from=visible_gps_radius(previous);if(next->model.gps_state==GpsStateSearching){s_ui.gps_began=clock_ms();begin_motion(FxOrbit,15000);}
       else begin_motion(next->model.gps_state==GpsStateLocked?FxLock:FxNone,480);}
     else if(next->scene==SceneGps&&next->model.gps_state==GpsStateSearching&&next->model.gps_accuracy_m!=previous->model.gps_accuracy_m&&optional_motion()){s_ui.radius_from=visible_gps_radius(previous);s_ui.radius_to=gps_radius(next->model.gps_accuracy_m);begin_motion(FxFix,320);}
-    else if(next->scene==SceneRecap&&previous->model.pending_command&&!next->model.pending_command){s_ui.from=*previous;begin_motion(FxSave,760);}
     else if(s_ui.effect==FxNone&&next->scene==SceneLive&&next->model.display_zone!=previous->model.display_zone){s_ui.from=*previous;begin_motion(FxZone,320);}
     else if(s_ui.effect==FxNone&&next->scene==SceneLive&&next->model.last_hr_update_at!=previous->model.last_hr_update_at&&next->model.last_hr_bpm>0)begin_motion(FxHr,120);
   }

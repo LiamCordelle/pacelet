@@ -1,0 +1,445 @@
+[
+  {
+    "schema": 2,
+    "metric": "activities_per_day",
+    "bins": {
+      "1": 6
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "activity",
+    "bins": {
+      "cycling": 1,
+      "running": 4,
+      "walking": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "app_version",
+    "bins": {
+      "0.11.0": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "consecutive_months",
+    "bins": {
+      "1": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "consecutive_weeks",
+    "bins": {
+      "1": 1,
+      "2": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "distance",
+    "bins": {
+      "32km": 1
+    },
+    "activity": "cycling"
+  },
+  {
+    "schema": 2,
+    "metric": "distance",
+    "bins": {
+      "10km": 1,
+      "5km": 1,
+      "6km": 1,
+      "8km": 1
+    },
+    "activity": "running"
+  },
+  {
+    "schema": 2,
+    "metric": "distance",
+    "bins": {
+      "4km": 1
+    },
+    "activity": "walking"
+  },
+  {
+    "schema": 2,
+    "metric": "elapsed_duration",
+    "bins": {
+      "80min": 1
+    },
+    "activity": "cycling"
+  },
+  {
+    "schema": 2,
+    "metric": "elapsed_duration",
+    "bins": {
+      "25min": 1,
+      "30min": 1,
+      "40min": 1,
+      "50min": 1
+    },
+    "activity": "running"
+  },
+  {
+    "schema": 2,
+    "metric": "elapsed_duration",
+    "bins": {
+      "40min": 1
+    },
+    "activity": "walking"
+  },
+  {
+    "schema": 2,
+    "metric": "feature",
+    "bins": {
+      "history": 1,
+      "laps": 6,
+      "route": 4
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "first_sport",
+    "bins": {
+      "running": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "gps",
+    "bins": {
+      "cancelled": 1,
+      "locked": 6
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "gps_gaps",
+    "bins": {
+      "none": 6
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "gps_lock",
+    "bins": {
+      "5_15s": 6
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "gps_recoveries",
+    "bins": {
+      "none": 6
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "laps_view",
+    "bins": {
+      "under_5s": 6
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "lifetime_milestone",
+    "bins": {
+      "1": 1,
+      "2": 1,
+      "5": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "monthly_active",
+    "bins": {
+      "active": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "monthly_activities",
+    "bins": {
+      "6": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "monthly_days",
+    "bins": {
+      "6": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "monthly_milestone",
+    "bins": {
+      "5": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "monthly_sports",
+    "bins": {
+      "walking_running_cycling": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "months_since_first",
+    "bins": {
+      "0": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "motion",
+    "bins": {
+      "full": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "moving_duration",
+    "bins": {
+      "80min": 1
+    },
+    "activity": "cycling"
+  },
+  {
+    "schema": 2,
+    "metric": "moving_duration",
+    "bins": {
+      "25min": 1,
+      "30min": 1,
+      "40min": 1,
+      "50min": 1
+    },
+    "activity": "running"
+  },
+  {
+    "schema": 2,
+    "metric": "moving_duration",
+    "bins": {
+      "40min": 1
+    },
+    "activity": "walking"
+  },
+  {
+    "schema": 2,
+    "metric": "pace",
+    "bins": {
+      "4:30-4:39/km": 1,
+      "4:40-4:49/km": 2,
+      "5:00-5:09/km": 1
+    },
+    "activity": "running"
+  },
+  {
+    "schema": 2,
+    "metric": "pace",
+    "bins": {
+      "10:40-10:49/km": 1
+    },
+    "activity": "walking"
+  },
+  {
+    "schema": 2,
+    "metric": "paused_percent",
+    "bins": {
+      "0": 1
+    },
+    "activity": "cycling"
+  },
+  {
+    "schema": 2,
+    "metric": "paused_percent",
+    "bins": {
+      "0": 2,
+      "5": 2
+    },
+    "activity": "running"
+  },
+  {
+    "schema": 2,
+    "metric": "paused_percent",
+    "bins": {
+      "0": 1
+    },
+    "activity": "walking"
+  },
+  {
+    "schema": 2,
+    "metric": "pauses",
+    "bins": {
+      "1": 1
+    },
+    "activity": "cycling"
+  },
+  {
+    "schema": 2,
+    "metric": "pauses",
+    "bins": {
+      "0": 2,
+      "1": 1,
+      "2": 1
+    },
+    "activity": "running"
+  },
+  {
+    "schema": 2,
+    "metric": "pauses",
+    "bins": {
+      "0": 1
+    },
+    "activity": "walking"
+  },
+  {
+    "schema": 2,
+    "metric": "platform",
+    "bins": {
+      "android": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "primary_sport",
+    "bins": {
+      "running": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "recovery",
+    "bins": {
+      "resumed": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "return_days",
+    "bins": {
+      "1": 3,
+      "2": 2
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "save",
+    "bins": {
+      "saved": 6
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "speed",
+    "bins": {
+      "24kmh": 1
+    },
+    "activity": "cycling"
+  },
+  {
+    "schema": 2,
+    "metric": "strava",
+    "bins": {
+      "uploaded": 1,
+      "uploading": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "strava_auto",
+    "bins": {
+      "no": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "strava_configured",
+    "bins": {
+      "yes": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "strava_enabled",
+    "bins": {
+      "yes": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "tcx",
+    "bins": {
+      "prepared": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "weekday",
+    "bins": {
+      "fri": 1,
+      "sun": 1,
+      "thu": 2,
+      "tue": 1,
+      "wed": 1
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "weekly_active",
+    "bins": {
+      "active": 2
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "weekly_activities",
+    "bins": {
+      "3": 2
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "weekly_days",
+    "bins": {
+      "3": 2
+    }
+  },
+  {
+    "schema": 2,
+    "metric": "weekly_km",
+    "bins": {
+      "35": 1
+    },
+    "activity": "cycling"
+  },
+  {
+    "schema": 2,
+    "metric": "weekly_km",
+    "bins": {
+      "10": 1,
+      "20": 1
+    },
+    "activity": "running"
+  },
+  {
+    "schema": 2,
+    "metric": "weekly_km",
+    "bins": {
+      "5": 1
+    },
+    "activity": "walking"
+  },
+  {
+    "schema": 2,
+    "metric": "weekly_minutes",
+    "bins": {
+      "90": 1,
+      "180": 1
+    }
+  }
+]

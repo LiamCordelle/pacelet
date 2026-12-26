@@ -14,6 +14,7 @@ function createGpsService(options) {
   var setIntervalFn = options.setIntervalFn || setInterval;
   var clearIntervalFn = options.clearIntervalFn || clearInterval;
   var log = options.log || function() {};
+  var onAcquisition = options.onAcquisition || function() {};
   var onPosition = options.onPosition || function() {};
 
   var requestId = 0;
@@ -135,6 +136,7 @@ function createGpsService(options) {
     latestGpsStatus = accuracy <= lockAccuracyM ? 2 : 1;
 
     tracker.recordPosition(latestPosition);
+    if (latestGpsStatus === 2 && previousStatus !== 2) { onAcquisition('locked'); }
     onPosition(latestPosition);
     // Do not throttle the first lock behind the initial searching message.
     if (previousStatus !== latestGpsStatus) {
@@ -150,6 +152,7 @@ function createGpsService(options) {
     if (latestPosition && TrackerCore.freshPosition(latestPosition, nowMs())) {
       return;
     }
+    onAcquisition('failed');
     latestGpsStatus = 3;
     latestGpsError =
         'GPS error ' + (error && error.code ? error.code : '?');
@@ -223,6 +226,7 @@ function createGpsService(options) {
 
   function start(newRequestId) {
     if (typeof newRequestId === 'number' && newRequestId !== requestId) {
+      onAcquisition('start');
       stopAcquisition();
       requestId = newRequestId;
       acquisitionStartedAt = nowMs();
@@ -273,6 +277,9 @@ function createGpsService(options) {
 
   return {
     start: start,
+    cancelSearch: function(id) {
+      if (id === requestId && !tracker.getActiveActivity()) { onAcquisition('cancelled'); }
+    },
     stopIfIdle: stopIfIdle,
     sendGpsStatus: sendGpsStatus,
     sendActivityUpdate: sendActivityUpdate,

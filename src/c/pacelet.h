@@ -1,5 +1,9 @@
 #pragma once
 
+#ifndef PACELET_SETTINGS_ONLY
+#define PACELET_SETTINGS_ONLY 0
+#endif
+
 #include <pebble.h>
 
 #define PACELET_GPS_LOCK_ACCURACY_M 25
@@ -64,7 +68,16 @@ typedef enum {
   HistoryStravaUnconfirmed = 7
 } HistoryStravaStatus;
 
-typedef enum { OverlayNone, OverlaySplit, OverlayFinish, OverlayDiscard, OverlayExit } PaceletOverlay;
+typedef enum { OverlayNone, OverlaySplit, OverlayFinish, OverlayDiscard, OverlayExit,
+               OverlayInvitation } PaceletOverlay;
+typedef enum { UsageUnasked, UsageDeclined, UsageAccepted } UsageChoice;
+#define USAGE_INFO_PAGES 3
+// Local watch-to-phone flags, mirrored in telemetry.js. No general page IDs.
+typedef enum {
+  UsageLaps = 1, UsageHistoryDetail = 2, UsageGuide = 4, UsageReconnect = 8,
+  UsageLapsBrief = 16, UsageLapsMedium = 32, UsageLapsLong = 64,
+  UsageRouteBrief = 128, UsageRouteMedium = 256, UsageRouteLong = 512
+} UsageSignal;
 typedef enum { MotionFull, MotionKeyMoments, MotionOff } MotionMode;
 #define PACELET_RECENT_SPLITS 8
 
@@ -81,6 +94,12 @@ typedef struct {
   bool dark_mode; // Legacy storage/protocol slot, ignored by Paceboard.
   MotionMode motion_mode;
   PaceletOverlay overlay;
+  UsageChoice usage_choice;
+  bool usage_choice_pending;
+  bool usage_link_lost;
+  uint16_t usage_signals;
+  bool waiting_for_invitation;
+  uint8_t usage_info_page;  // Zero shows the invitation.
   bool back_pause_armed;
   ActivityPage page;
   time_t page_opened_at;

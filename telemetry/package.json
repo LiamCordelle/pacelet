@@ -1,0 +1,37 @@
+{
+  "name": "pacelet-stats-tools",
+  "private": true,
+  "scripts": {
+    "public:check": "node packaging/check-public.mjs",
+    "ops:status": "node operations.mjs status",
+    "ops:stop": "node operations.mjs stop",
+    "wrangler": "wrangler",
+    "test": "node --test",
+    "migrate": "wrangler d1 migrations apply DB --local --force",
+    "dev": "wrangler dev --local --ip 127.0.0.1 --port 8787",
+    "dashboard": "node dashboard/build.js",
+    "dashboard:remote": "node dashboard/build.js --remote",
+    "dashboard:local": "node dashboard/build.js --local",
+    "dashboard:check": "npm run dashboard && node dashboard/check.js",
+    "batch:check": "node pilot/check.mjs --batch",
+    "batch:preview": "node pilot/batches.mjs",
+    "batch:budget": "node pilot/batch-budget.mjs",
+    "capacity:check": "node pilot/capacity.mjs",
+    "emulator:check": "node packaging/emulator.mjs",
+    "simulation:check": "node packaging/simulation.mjs",
+    "soft-launch:check": "node packaging/soft-launch.mjs",
+    "package:check": "node packaging/check.mjs",
+    "direct:check": "node pilot/check.mjs --direct",
+    "pilot:check": "node pilot/check.mjs"
+  },
+  "devDependencies": {
+    "base64-js": "1.5.1",
+    "esbuild": "0.28.2",
+    "jssha": "3.3.3",
+    "miniflare": "5.20261217.1",
+    "playwright-core": "1.66.1",
+    "tweetnacl": "1.0.3",
+    "wrangler": "4.176.2"
+  },
+  "type": "module"
+}

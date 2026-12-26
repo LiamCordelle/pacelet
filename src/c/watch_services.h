@@ -2,6 +2,9 @@
 
 #include "pacelet.h"
 
+void watch_services_save_usage_choice(void);
+void watch_services_note_usage(UsageSignal signal);
+void watch_services_flush_usage(void);
 void watch_services_load_settings(void);
 void watch_services_load_activity_state(void);
 void watch_services_save_activity_state(void);
