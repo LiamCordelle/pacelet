@@ -208,6 +208,7 @@ run('runtime restores, resumes, and idempotently finishes a draft', function() {
   var recoverable = latestMessageWith(
     restarted.messages, 'ACTIVITY_STATE', 3);
   assert.ok(recoverable);
+  assert.strictEqual(recoverable.AUTO_RESUME, 1);
   assert.strictEqual(recoverable.ACTIVITY_ID, active.ACTIVITY_ID);
 
   restarted.send({

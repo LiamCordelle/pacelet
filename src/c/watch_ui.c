@@ -20,7 +20,7 @@
 // All animations consume view snapshots. Sensor data and controller timers are
 // authoritative; frame callbacks never mutate recording state.
 typedef enum { ScenePicker, SceneGps, SceneCountdown, SceneLive, SceneLaps,
-  SceneZones, SceneHeart, SceneRoute, SceneSaving, SceneSaved, SceneRecap, SceneUpload, SceneHistory, SceneDetail, SceneRecovery } Scene;
+  SceneZones, SceneHeart, SceneRoute, SceneSaving, SceneSaved, SceneRecap, SceneUpload, SceneUploaded, SceneHistory, SceneDetail, SceneRecovery } Scene;
 typedef struct {
   PaceletModel model;
   int32_t elapsed;
@@ -28,7 +28,7 @@ typedef struct {
   Scene scene;
 } WatchView;
 typedef enum { FxNone, FxPick, FxOrbit, FxFix, FxLock, FxCount, FxStart,
-  FxPush, FxSheet, FxSplitOut, FxPause, FxSaving, FxSave, FxZone, FxHr, FxUpload } Effect;
+  FxPush, FxSheet, FxSplitOut, FxPause, FxSaving, FxSave, FxZone, FxHr, FxUpload, FxUploaded } Effect;
 static struct {
   Window *window;
   Layer *content, *overlay, *header, *rail;
@@ -141,6 +141,7 @@ static Scene scene_for(const PaceletModel*m) {
     case ActivityStateFinished:
       if (m->pending_command) return SceneSaving;
       if (m->waiting_for_invitation || m->overlay == OverlayInvitation) return SceneSaved;
+      if (m->upload_success_ticks) return SceneUploaded;
       return (m->finished_strava_status == HistoryStravaUploading ||
               m->finished_strava_status == HistoryStravaProcessing) ? SceneUpload : SceneRecap;
     case ActivityStateHistoryList:return SceneHistory;
@@ -439,14 +440,34 @@ static void saved(GContext *c) {
     pb_line(c,65,83,83,101,PB_INK,4);pb_line(c,83,101,118,56,PB_INK,4);
     pb_text(c,"Saved",FONT_KEY_GOTHIC_28_BOLD,8,146,164,38,PB_INK,GTextAlignmentCenter);
 }
-static void upload(GContext*c) {
-  pb_fill(c,24,57,132,67,PB_SAND,5);
-  pb_line(c,60,105,60,77,PB_INK,3);pb_line(c,60,77,52,85,PB_INK,3);pb_line(c,60,77,68,85,PB_INK,3);
-  pb_text(c,"Sending\nto Strava",FONT_KEY_GOTHIC_24_BOLD,81,63,75,59,PB_INK,GTextAlignmentLeft);
-  if(s_ui.effect==FxUpload&&s_ui.progress<1000){pb_fill(c,24,143,132,4,PB_RULE,0);pb_fill(c,24+pb_ease(s_ui.progress)*92/1000,143,40,4,PB_COPPER,0);}
-  else for(int i=0;i<3;i++)pb_fill(c,76+i*12,143,5,5,PB_COPPER,2);
-  pb_text(c,"Your activity is saved.",FONT_KEY_GOTHIC_18,8,170,164,27,PB_MUTED,GTextAlignmentCenter);
+static void upload(GContext *c, const WatchView *v) {
+  bool processing = v->model.finished_strava_status == HistoryStravaProcessing;
+  int phase = s_ui.effect == FxUpload ? s_ui.progress : 0;
+  int travel = pb_ease(phase <= 500 ? phase * 2 : (1000 - phase) * 2);
+  pb_fill(c,54,36,72,72,PB_SAND,36);
+  int y = 57 - 6 * travel / 1000;
+  pb_line(c,90,y+25,90,y,PB_INK,4);
+  pb_line(c,78,y+12,90,y,PB_INK,4);
+  pb_line(c,102,y+12,90,y,PB_INK,4);
+  pb_line(c,74,90,106,90,PB_INK,3);
+  pb_text(c,processing ? "Processing" : "Sending to Strava",
+          FONT_KEY_GOTHIC_24_BOLD,4,111,172,34,PB_INK,GTextAlignmentCenter);
+  pb_fill(c,20,156,140,6,PB_RULE,3);
+  pb_fill(c,20+96*travel/1000,156,44,6,PB_COPPER,3);
+  pb_text(c,"Saved on phone",FONT_KEY_GOTHIC_18,8,177,164,27,PB_MUTED,GTextAlignmentCenter);
 }
+
+static void uploaded(GContext *c) {
+  int p = s_ui.effect == FxUploaded ? s_ui.progress : 1000;
+  int a = pb_ease(pb_clamp(p * 3, 0, 1000));
+  int b = pb_ease(pb_clamp((p - 330) * 2, 0, 1000));
+  pb_fill(c,48,43,84,84,PB_SAND,42);
+  pb_line(c,65,84,65+18*a/1000,84+18*a/1000,GColorDarkGreen,5);
+  if (b) pb_line(c,83,102,83+32*b/1000,102-39*b/1000,GColorDarkGreen,5);
+  pb_text(c,"Uploaded",FONT_KEY_GOTHIC_28_BOLD,8,136,164,38,PB_INK,GTextAlignmentCenter);
+  pb_text(c,"to Strava",FONT_KEY_GOTHIC_24_BOLD,8,168,164,34,PB_INK,GTextAlignmentCenter);
+}
+
 static void content(GContext*c,const WatchView*v) {
   pb_fill(c,0,22,180,206,PB_PAPER,0);
   switch(v->scene) {
@@ -461,7 +482,8 @@ static void content(GContext*c,const WatchView*v) {
     case SceneSaved:saved(c);break;
     case SceneSaving:saving(c,v);break;
     case SceneRecap:live(c,v,true);break;
-    case SceneUpload:upload(c);break;
+    case SceneUpload:upload(c,v);break;
+    case SceneUploaded:uploaded(c);break;
     case SceneHistory:history(c,v);break;
     case SceneDetail:{
       if(v->model.history_selected_index>=v->model.history_count)break;
@@ -570,7 +592,7 @@ static void draw_header(Layer*layer,GContext*c) {
   const WatchView*v=&s_ui.view;const PaceletModel*m=&v->model;pb_dy=0;pb_fill(c,0,0,180,22,PB_PAPER,0);
   const char*mode=v->scene==ScenePicker?"PACELET":v->scene==SceneHistory||v->scene==SceneDetail?"HIST":pacelet_activity_short_label(m->activity_type);
   char clock[12],status[16];struct tm*tm=localtime(&v->now);strftime(clock,sizeof(clock),clock_is_24h_style()?"%H:%M":"%I:%M",tm);
-  snprintf(status,sizeof(status),"%s",m->low_battery?"LOW BAT":!m->phone_connected?"OFFLINE":m->activity_state==ActivityStatePaused?"PAUSED":m->activity_state==ActivityStateFinished?(m->pending_command?"SAVING":v->scene==SceneUpload?"STRAVA":"SAVED"):v->scene==SceneLaps?"LAPS":v->scene==SceneZones?"ZONES":v->scene==SceneHeart?"TRACE":v->scene==SceneRoute?"ROUTE":v->scene==SceneGps?(m->gps_state==GpsStateLocked?"READY":m->gps_state==GpsStateError?"GPS ERR":"GPS"):v->scene==SceneRecovery?"RECOVER":"");
+  snprintf(status,sizeof(status),"%s",m->low_battery?"LOW BAT":!m->phone_connected?"OFFLINE":m->activity_state==ActivityStatePaused?"PAUSED":m->activity_state==ActivityStateFinished?(m->pending_command?"SAVING":(v->scene==SceneUpload||v->scene==SceneUploaded)?"STRAVA":"SAVED"):v->scene==SceneLaps?"LAPS":v->scene==SceneZones?"ZONES":v->scene==SceneHeart?"TRACE":v->scene==SceneRoute?"ROUTE":v->scene==SceneGps?(m->gps_state==GpsStateLocked?"READY":m->gps_state==GpsStateError?"GPS ERR":"GPS"):v->scene==SceneRecovery?"RECOVER":"");
   if(m->overlay==OverlayFinish)snprintf(status,sizeof(status),"FINISH?");
   if(m->overlay==OverlayDiscard)snprintf(status,sizeof(status),"DELETE?");
   if(m->overlay==OverlaySplit)snprintf(status,sizeof(status),"SPLIT");
@@ -648,6 +670,7 @@ static ButtonActions button_actions(const WatchView *v) {
     case SceneCountdown:
       return (ButtonActions){.back = "Cancel countdown"};
     case SceneRecap:
+    case SceneUploaded:
     case SceneUpload:
       return (ButtonActions){.up = {I_PLAY, "New activity"},
         .select = {I_FILE, "Open history"}, .down = {I_BACK, "Activity picker"},
@@ -761,17 +784,21 @@ static void frame(void*data) {
   s_ui.progress=elapsed>=s_ui.duration?1000:elapsed*1000/s_ui.duration;
   if(s_ui.effect==FxOrbit||(s_ui.effect==FxFix&&clock_ms()-s_ui.gps_began<15000))
     s_ui.orbit_angle=(clock_ms()-s_ui.gps_began)%10200*360/10200;
+  if (s_ui.progress == 1000 && s_ui.effect == FxUpload && optional_motion()) {
+    s_ui.began = clock_ms();
+    s_ui.progress = 0;
+  }
   if(s_ui.progress==1000){s_ui.effect=FxNone;
     if(s_ui.view.scene==SceneGps&&s_ui.view.model.gps_state==GpsStateSearching&&optional_motion()&&clock_ms()-s_ui.gps_began<15000){s_ui.effect=FxOrbit;s_ui.began=clock_ms();s_ui.duration=15000-(clock_ms()-s_ui.gps_began);s_ui.progress=0;}
   }
   dirty_layers();
-  if(s_ui.effect!=FxNone)s_ui.timer=app_timer_register(33,frame,NULL);
+  if(s_ui.effect!=FxNone)s_ui.timer=app_timer_register(s_ui.effect==FxUpload?66:33,frame,NULL);
 }
 static void begin_motion(Effect effect,uint32_t duration) {
   cancel_motion();if(effect==FxNone)return;
   if(!s_ui.focused||s_ui.view.model.motion_mode==MotionOff)return;
   if(s_ui.view.model.low_battery||s_ui.view.model.motion_mode==MotionKeyMoments) {
-    if(effect!=FxLock&&effect!=FxCount&&effect!=FxStart&&effect!=FxSheet&&effect!=FxSplitOut&&effect!=FxSave)return;
+    if(effect!=FxLock&&effect!=FxCount&&effect!=FxStart&&effect!=FxSheet&&effect!=FxSplitOut&&effect!=FxSave&&effect!=FxUploaded)return;
   }
   s_ui.effect=effect;s_ui.duration=duration;s_ui.began=clock_ms();s_ui.progress=0;s_ui.timer=app_timer_register(33,frame,NULL);
 }
@@ -804,7 +831,8 @@ void watch_ui_mark_dirty(void) {
     else if(previous->model.overlay==OverlaySplit&&!state_change){effect=FxSplitOut;duration=240;}
     else if(next->scene==SceneSaving){effect=FxSaving;duration=720;}
     else if(next->scene==SceneSaved){effect=FxSave;duration=760;}
-    else if(next->scene==SceneUpload){effect=FxUpload;duration=720;}
+    else if(next->scene==SceneUpload){effect=FxUpload;duration=1600;}
+    else if(next->scene==SceneUploaded){effect=FxUploaded;duration=600;}
     else if(next->scene==SceneCountdown){effect=FxCount;duration=1000;}
     else if(next->model.activity_state==ActivityStateActive&&previous->scene==SceneCountdown){effect=FxStart;duration=440;}
     else if(next->scene==SceneRecap&&previous->scene==SceneSaving){effect=FxSave;duration=760;}
@@ -826,7 +854,11 @@ void watch_ui_set_focus(bool focused) {
   s_ui.focused=focused;cancel_motion();
   watch_ui_hide_button_guide();
   stop_back_hint_slide();
-  if(focused&&s_ui.loaded){capture_view(&s_ui.view);dirty_layers();layer_mark_dirty(s_ui.rail);}
+  if(focused&&s_ui.loaded){
+    capture_view(&s_ui.view);
+    if(s_ui.view.scene==SceneUpload && s_ui.view.model.overlay==OverlayNone) begin_motion(FxUpload,1600);
+    dirty_layers();layer_mark_dirty(s_ui.rail);
+  }
 }
 void watch_ui_apply_theme(void){if(s_ui.window)window_set_background_color(s_ui.window,PB_PAPER);watch_ui_mark_dirty();}
 void watch_ui_load(Window*window) {

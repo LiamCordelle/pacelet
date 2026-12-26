@@ -42,7 +42,8 @@ See [what gets counted](docs/telemetry-architecture.md) and
 - Cycling leads with smoothed speed in km/h, with distance, elapsed time and
   heart rate.
 - The top status bar keeps the current clock visible throughout the app.
-- Each completed kilometre triggers a vibration and a six-second split summary
+- Each completed kilometre triggers two vibration pulses, a rising watch chime
+  (unless muted or in Quiet Time), and a six-second split summary
   with kilometre time, split pace or average cycling speed, and current HR.
 - Watch screens use a right-side action rail with icons aligned to the hardware
   buttons.
@@ -200,10 +201,12 @@ While recording, the current activity is also checkpointed about every 15
 seconds under `pebbleTrackerActiveActivity`. The watch persists compact
 recovery metadata about every 30 seconds and whenever its app closes or the
 activity changes state. On the next launch, Pacelet reconciles both sides and
-offers the phone draft for resume, finish, or confirmed discard. Resume waits
+automatically requests resume if the same activity was recording on both devices
+and the phone checkpoint is at most five minutes old. Paused and older drafts
+still offer resume, finish, or confirmed discard. Resume waits
 for a fresh GPS lock and begins a new GPS segment, so time spent powered off and
-the straight-line jump to the new fix are not counted. At most the work since
-the phone's most recent checkpoint can be lost in a sudden interruption.
+the straight-line jump to the new fix are not counted. Distance between the last recorded
+point and the fresh lock cannot be reconstructed.
 
 Open Activity History from the watch activity picker to see recent saved
 activity summaries. Each activity detail has:
@@ -386,7 +389,27 @@ MIT. See `LICENSE.md`.
 [Full design and motion study](docs/design/paceboard/README.md) ·
 [Next iteration](docs/roadmap.md)
 
-Production releases keep the store UUID. After validation and a Conventional
-Commit/version/changelog update, push the commit and run the authenticated
-`pebble publish` CLI with release notes and the Emery store screenshots.
-No production bundle is installed on a physical watch by this workflow.
+Routine updates use Node 24, the installed Pebble SDK, signed-in Pebble,
+Git and Wrangler CLIs, and the private [store staging setup](telemetry/OPERATIONS.md).
+Install locked dependencies with `npm ci` in `telemetry/`. Run release commands
+from the repository root during the existing live store window.
+
+1. Write the Unreleased changelog and `store-assets/release-notes-X.Y.Z.txt`.
+   Run `npm run release -- --prepare X.Y.Z` once for the next SemVer. This
+   updates the manifest, dates the changelog, adds the accepted version
+   and regenerates the phone vocabulary and review examples.
+2. Review the diff and commit the intended files on main. The optional
+   `npm run release -- --check X.Y.Z` runs preflight without deploying. It
+   builds a private store package, checks live settings, requests a store
+   challenge without sending a report and dry-runs the Worker upload.
+3. Run `npm run release -- --publish X.Y.Z` from clean main. This repeats
+   preflight, deploys and verifies the version list, pushes main, publishes
+   the production PBW with release notes and pushes an annotated tag.
+   Existing store screenshots stay in place. Keep private archives under
+   `telemetry/.wrangler/` and out of GitHub releases.
+
+These steps affect separate services. A failure leaves completed steps in
+place. Check the last successful step and the Pebble dashboard before retrying
+an upload. If the store already has the release, finish only the missing Git
+tag or tag push. If the service is closed or expired, stop and review the
+[operations guide](telemetry/OPERATIONS.md) before planning a new window.

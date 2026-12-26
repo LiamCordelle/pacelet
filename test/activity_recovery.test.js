@@ -80,6 +80,20 @@ run('recovery checkpoints and restores an active activity as paused', function()
     ActivityRecovery.STATE_RECOVERY
   );
   assert.strictEqual(restoredTracker.getMetrics().movingS, 15);
+  assert.strictEqual(restoredRecovery.stateDictionary('').AUTO_RESUME, 1);
+  assert.ok(!restoredRecovery.stateDictionary('SAVE FAILED').AUTO_RESUME);
+  clock += 67000; // A 127-second interruption is still eligible.
+  assert.strictEqual(restoredRecovery.stateDictionary('').AUTO_RESUME, 1);
+  clock += 173001;
+  assert.ok(!restoredRecovery.stateDictionary('').AUTO_RESUME);
+  tracker.pauseActivity();
+  recovery.recordPaused();
+  var paused = ActivityRecovery.createActivityRecovery({
+    tracker: TrackerCore.createTrackerCore({ nowMs: function() { return clock; } }),
+    store: store, nowMs: function() { return clock; }
+  });
+  assert.ok(paused.restore());
+  assert.ok(!paused.stateDictionary('').AUTO_RESUME);
 });
 
 run('recovery waits for GPS then resumes exactly once', function() {

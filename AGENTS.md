@@ -378,3 +378,22 @@ and [iOS](https://github.com/coredevices/mobileapp/blob/master/libpebble3/src/io
   know the existing phone runtime already has the shim.
 - Do not commit generated build internals unless explicitly requested. The PBW
   can be rebuilt with `pebble build`.
+
+## Routine releases
+
+When Liam asks to push and publish a Pacelet version, that request includes
+the matching Cloudflare app-version allowlist deployment. Use the release
+script with Node 24. No separate Cloudflare confirmation is needed for
+that version-only update during an existing live store window.
+
+- Prepare the Unreleased changelog and `store-assets/release-notes-X.Y.Z.txt`,
+  then run `npm run release -- --prepare X.Y.Z` once. Review the version,
+  generated fixtures and other changes, run the tests and commit the intended
+  files using Conventional Commits. Keep unrelated changes separate.
+- From clean main, run `npm run release -- --publish X.Y.Z`. This includes
+  preflight, the Worker update, Git push, Pebble Store publication and tag.
+  Use `--check` instead of `--publish` for preflight only.
+- Keep the production UUID, current consent choices, credentials, expiry,
+  schedules and routes. Stop for separate approval for a new collection
+  window, changes to data collection, credentials or any unrelated deployment.
+  Never publish PBWs to GitHub. See README for partial release recovery.

@@ -5,6 +5,7 @@ var STATE_ACTIVE = 1;
 var STATE_PAUSED = 2;
 var STATE_RECOVERY = 3;
 var DEFAULT_CHECKPOINT_INTERVAL_MS = 15000;
+var AUTO_RESUME_WINDOW_MS = 5 * 60 * 1000;
 
 function createActivityRecovery(options) {
   options = options || {};
@@ -21,6 +22,7 @@ function createActivityRecovery(options) {
   var log = options.log || function() {};
   var checkpointTimer = null;
   var lastCheckpointedAt = 0;
+  var autoResumeCheckpoint = 0;
   var recoveryPending = false;
   var resumePending = false;
 
@@ -74,6 +76,7 @@ function createActivityRecovery(options) {
       return false;
     }
     lastCheckpointedAt = draft.checkpointedAt;
+    autoResumeCheckpoint = draft.activity.paused === false ? draft.checkpointedAt : 0;
     recoveryPending = true;
     resumePending = false;
     log('Recovered active activity draft ' + draft.activity.id);
@@ -172,6 +175,13 @@ function createActivityRecovery(options) {
     metrics = tracker.getMetrics();
     state = recoveryPending ? STATE_RECOVERY :
       (activity.paused ? STATE_PAUSED : STATE_ACTIVE);
+    // Only offer a recent running checkpoint. The watch must independently
+    // confirm its session and intent before requesting a GPS-gated resume.
+    var age = nowMs() - autoResumeCheckpoint;
+    if (recoveryPending && !resumePending && !message && autoResumeCheckpoint &&
+        age >= 0 && age <= AUTO_RESUME_WINDOW_MS) {
+      dictionary.AUTO_RESUME = 1;
+    }
     dictionary.ACTIVITY_STATE = state;
     dictionary.ACTIVITY_ID = activity.id;
     dictionary.ACTIVITY_TYPE = TrackerCore.activityTypeValue(activity.type);

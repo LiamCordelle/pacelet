@@ -95,6 +95,8 @@ void pacelet_model_reset_activity(bool preserve_hr) {
   g_pacelet.summary_points = 0;
   g_pacelet.finished_activity_id[0] = '\0';
   g_pacelet.finished_strava_status = HistoryStravaUnknown;
+  g_pacelet.upload_success_ticks = 0;
+  g_pacelet.restored_active = false;
   g_pacelet.route_size = 0;
   g_pacelet.route_received = false;
   g_pacelet.recovery_moving_s = 0;

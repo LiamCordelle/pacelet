@@ -9,7 +9,7 @@
       },
       {
         "metric": "app_version",
-        "bin": "0.11.0",
+        "bin": "0.12.0",
         "count": 1
       },
       {
@@ -160,7 +160,7 @@
       },
       {
         "metric": "app_version",
-        "bin": "0.11.0",
+        "bin": "0.12.0",
         "count": 1
       },
       {
@@ -311,7 +311,7 @@
       },
       {
         "metric": "app_version",
-        "bin": "0.11.0",
+        "bin": "0.12.0",
         "count": 1
       },
       {
@@ -447,7 +447,7 @@
     "counters": [
       {
         "metric": "app_version",
-        "bin": "0.11.0",
+        "bin": "0.12.0",
         "count": 1
       },
       {

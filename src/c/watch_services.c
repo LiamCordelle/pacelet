@@ -182,6 +182,7 @@ void watch_services_load_activity_state(void) {
   g_pacelet.activity_type = (ActivityType)state.activity_type;
   g_pacelet.choose_index = state.activity_type;
   pacelet_set_state(ActivityStateRecovery);
+  g_pacelet.restored_active = state.phone_state == PhoneActivityStateActive;
   g_pacelet.recovery_moving_s = state.moving_s;
   g_pacelet.finished_elapsed_s = state.moving_s;
   g_pacelet.distance_m = state.distance_m;
@@ -701,9 +702,22 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
   }
   if (strava_status && activity_id && g_pacelet.finished_activity_id[0] &&
       strcmp(g_pacelet.finished_activity_id, activity_id->value->cstring) == 0) {
+    HistoryStravaStatus previous = g_pacelet.finished_strava_status;
     g_pacelet.finished_strava_status = pacelet_clamp_i32(strava_status->value->int32,
         HistoryStravaUnknown, HistoryStravaUnconfirmed);
+    if (g_pacelet.finished_strava_status != HistoryStravaUploaded) {
+      g_pacelet.upload_success_ticks = 0;
+    } else if (previous != HistoryStravaUploaded &&
+               (g_pacelet.activity_state == ActivityStateFinished || finish_pending)) {
+      g_pacelet.upload_success_ticks = 3;
+      vibes_short_pulse();
+    }
   }
+  // Compare before adopting the phone's authoritative ID.
+  Tuple *auto_resume = dict_find(iter, MESSAGE_KEY_AUTO_RESUME);
+  bool resume_matching = auto_resume && auto_resume->value->int32 && activity_id &&
+      g_pacelet.activity_id[0] && !g_pacelet.pending_command &&
+      strcmp(g_pacelet.activity_id, activity_id->value->cstring) == 0;
   if (activity_id && !summary_points && !strava_status) {
     if (g_pacelet.pending_command != 0 &&
         g_pacelet.pending_command != MESSAGE_KEY_START_ACTIVITY &&
@@ -864,7 +878,12 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
       // retrieve the saved summary or an explicit no-activity reply.
       schedule_retry();
     } else {
+      bool resume = state == PhoneActivityStateRecovery && resume_matching &&
+          (g_pacelet.activity_state == ActivityStateActive ||
+           (g_pacelet.activity_state == ActivityStateRecovery && g_pacelet.restored_active));
+      g_pacelet.restored_active = false;
       activity_controller_handle_phone_activity_state(state);
+      if (resume) activity_controller_request_recovery_resume();
     }
   }
 

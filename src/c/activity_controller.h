@@ -10,6 +10,7 @@ void activity_controller_cancel_back_pause(void);
 void activity_controller_handle_select(void);
 void activity_controller_handle_up(void);
 void activity_controller_handle_down(void);
+void activity_controller_request_recovery_resume(void);
 void activity_controller_handle_tick(void);
 void activity_controller_handle_health_event(HealthEventType event);
 void activity_controller_handle_distance(int32_t distance_m);

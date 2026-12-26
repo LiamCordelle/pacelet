@@ -232,10 +232,19 @@ static void maybe_show_split_summary(int32_t distance_m) {
 
   hide_split_summary();
   pacelet_set_overlay(OverlaySplit);
-  static const uint32_t split_segments[] = {60, 90, 40};
+  // Align the second note with the longer pulse, 300 ms after the first.
+  static const uint32_t split_segments[] = {180, 120, 360};
+  static const SpeakerNote split_chime[] = {
+    {.midi_note = 84, .waveform = SpeakerWaveformSine, .duration_ms = 150},
+    {.midi_note = 0, .duration_ms = 150},
+    {.midi_note = 91, .waveform = SpeakerWaveformSine, .duration_ms = 260}
+  };
   vibes_enqueue_custom_pattern((VibePattern) {
     .durations = split_segments, .num_segments = ARRAY_LENGTH(split_segments)
   });
+  if (!quiet_time_is_active() && !speaker_is_muted()) {
+    speaker_play_notes(split_chime, ARRAY_LENGTH(split_chime), 80);
+  }
   light_enable_interaction();
   s_split_timer =
       app_timer_register(SPLIT_SUMMARY_MS, split_timer_callback, NULL);
@@ -532,7 +541,7 @@ static void finish_activity(void) {
   watch_ui_mark_dirty();
 }
 
-static void request_recovery_resume(void) {
+void activity_controller_request_recovery_resume(void) {
   if (g_pacelet.activity_state != ActivityStateRecovery ||
       !g_pacelet.recovery_phone_draft_available ||
       (g_pacelet.overlay == OverlayDiscard)) {
@@ -825,7 +834,7 @@ void activity_controller_handle_up(void) {
   } else if (g_pacelet.activity_state == ActivityStateHistoryDetail) {
     request_selected_history_export();
   } else if (g_pacelet.activity_state == ActivityStateRecovery) {
-    request_recovery_resume();
+    activity_controller_request_recovery_resume();
   } else if (g_pacelet.activity_state == ActivityStateGps ||
              g_pacelet.activity_state == ActivityStateReady) {
     request_gps();
@@ -881,6 +890,10 @@ void activity_controller_handle_down(void) {
 
 void activity_controller_handle_tick(void) {
   g_pacelet.anim_tick++;
+  if (g_pacelet.upload_success_ticks && !g_pacelet.waiting_for_invitation &&
+      g_pacelet.overlay == OverlayNone) {
+    g_pacelet.upload_success_ticks--;
+  }
   update_hr(false);
   update_steps();
   expire_stale_hr();

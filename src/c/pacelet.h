@@ -170,6 +170,7 @@ typedef struct {
   bool phone_connected;
   bool upload_pending;
   HistoryStravaStatus finished_strava_status;
+  uint8_t upload_success_ticks;
   char finished_activity_id[24];
   uint8_t route_points[PACELET_ROUTE_BYTES];
   uint8_t route_size;
@@ -182,6 +183,7 @@ typedef struct {
   // Five unacknowledged pause intervals: uint48 UTC milliseconds per endpoint.
   uint8_t pause_windows[60];
   uint8_t pause_windows_size;
+  bool restored_active;
   bool recovery_phone_draft_available;
   int32_t recovery_moving_s;
   int32_t activity_checkpointed_at;

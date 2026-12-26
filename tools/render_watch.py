@@ -18,13 +18,13 @@ SCREENS = ['choose','gps-search','gps-ready','gps-error','countdown','activity',
            'end-confirm','finished','upload','upload-exit','history','history-detail',
            'recovery','recovery-discard','measuring-hr','offline','long-values','first-km','low-battery','sync-paused','route','upload-failed','upload-unconfirmed',
            'controls-picker','controls-history','back-pause','controls-active',
-           'usage-invitation','usage-shared','usage-private','usage-choice','saving','saved-confirmation']
+           'usage-invitation','usage-shared','usage-private','usage-choice','saving','saved-confirmation','upload-processing','uploaded']
 MOTIONS = [('saving',38,'FxSaving',720),('saved-confirmation',39,'FxSave',760),('picker',0,'FxPick',240),('gps-lock',2,'FxLock',480),
            ('countdown',4,'FxCount',1000),('start',5,'FxStart',440),
            ('split',8,'FxSheet',280),('split-out',5,'FxSplitOut',240),
            ('page',9,'FxPush',240),('pause',12,'FxPause',200),
            ('confirm',13,'FxSheet',240),('saved',14,'FxSave',760),
-           ('upload',15,'FxUpload',720),('zone',5,'FxZone',320),('hr',5,'FxHr',120)]
+           ('upload',15,'FxUpload',1600),('uploaded',41,'FxUploaded',600),('zone',5,'FxZone',320),('hr',5,'FxHr',120)]
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

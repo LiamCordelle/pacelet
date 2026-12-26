@@ -49,6 +49,12 @@ static void verify_motion_lifecycle(void) {
   watch_ui_mark_dirty();assert(s_ui.view.scene==SceneSaved && s_ui.effect==FxSheet);
   g_pacelet.overlay=OverlayNone;
   watch_ui_mark_dirty();assert(s_ui.view.scene==SceneRecap);
+  g_pacelet.finished_strava_status=HistoryStravaUploading;
+  watch_ui_mark_dirty();assert(s_ui.effect==FxUpload);
+  preview_ms+=1700;frame(NULL);assert(s_ui.effect==FxUpload && s_ui.timer);
+  g_pacelet.finished_strava_status=HistoryStravaUploaded;g_pacelet.upload_success_ticks=3;
+  watch_ui_mark_dirty();assert(s_ui.effect==FxUploaded);
+  preview_ms+=700;frame(NULL);assert(!s_ui.timer && s_ui.view.scene==SceneUploaded);
   watch_ui_unload();assert(!s_ui.timer);assert(!s_ui.loaded);
   timer_started=timer_cancelled=0;preview_ms=0;
 }
@@ -125,6 +131,12 @@ static void fixture(int index,GContext*c,int effect,int progress) {
       break;
     case 32:
       m->back_pause_armed = true;
+      break;
+    case 40: case 41:
+      m->activity_state = ActivityStateFinished;
+      m->finished_strava_status = index == 40 ? HistoryStravaProcessing : HistoryStravaUploaded;
+      m->upload_pending = index == 40;
+      m->upload_success_ticks = index == 41 ? 3 : 0;
       break;
     case 39:
       m->activity_state = ActivityStateFinished;

@@ -30,6 +30,15 @@ HealthServiceAccessibilityMask health_service_metric_aggregate_averaged_accessib
 HealthValue health_service_sum_today(int metric);
 HealthValue health_service_peek_current_value(int metric);
 bool health_service_set_heart_rate_sample_period(int period);
+enum { SpeakerWaveformSine = 0 };
+typedef struct {
+  uint8_t midi_note, waveform;
+  uint16_t duration_ms;
+  uint8_t velocity, reserved;
+} SpeakerNote;
+bool speaker_play_notes(const SpeakerNote *notes, uint32_t num_notes, uint8_t volume);
+bool speaker_is_muted(void);
+bool quiet_time_is_active(void);
 void vibes_short_pulse(void);
 void vibes_long_pulse(void);
 void vibes_double_pulse(void);

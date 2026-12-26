@@ -104,6 +104,11 @@ All activity changes use `pacelet_set_state`; it clears pages/overlays.
 is a first-class activity state because it may survive process and watch-app
 restarts.
 
+When the phone offers `AUTO_RESUME`, the watch compares the incoming activity
+ID with its own before adopting the phone state. Only an active session with
+no pending command sends the usual `RECOVER_ACTIVITY` automatically. Paused
+or unmatched sessions keep the manual recovery controls.
+
 The watch saves compact activity metadata on state changes, every 30 seconds
 while active, and during app teardown. It never attempts to reconstruct the
 GPS track; the phone checkpoint is authoritative. Commands that change an

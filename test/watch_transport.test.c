@@ -4,7 +4,8 @@
 #include "../src/c/watch_services.c"
 time_t test_time(time_t *out){if(out)*out=1800000000;return 1800000000;}
 static DictionaryIterator outbox;
-static int busy, states, sends;
+static int busy, states, sends, pulses, resumes;
+void activity_controller_request_recovery_resume(void){resumes++;}
 static uint8_t persisted[6][256];static int sizes[6];
 static Tuple *put(DictionaryIterator *d,uint32_t key){int i=d->count++;assert(i<40);d->tuples[i]=(Tuple){key,4,&d->values[i]};return &d->tuples[i];}
 Tuple *dict_find(DictionaryIterator *d,uint32_t key){for(int i=0;i<d->count;i++)if(d->tuples[i].key==key)return &d->tuples[i];return NULL;}
@@ -31,7 +32,7 @@ void activity_controller_finish_invitation(void){pacelet_set_overlay(OverlayNone
 void activity_controller_handle_phone_connection(bool b){g_pacelet.phone_connected=b;}
 void activity_controller_handle_phone_activity_state(PhoneActivityState s){states++;}
 void activity_controller_handle_distance(int32_t d){g_pacelet.distance_m=d;}
-void watch_ui_mark_dirty(void){} void watch_ui_apply_theme(void){}void vibes_short_pulse(void){}void light_enable_interaction(void){}
+void watch_ui_mark_dirty(void){} void watch_ui_apply_theme(void){}void vibes_short_pulse(void){pulses++;}void light_enable_interaction(void){}
 int main(void){
  pacelet_model_init();g_pacelet.phone_connected=true;g_pacelet.activity_state=ActivityStateActive;g_pacelet.started_at=time(NULL);
  watch_services_send_command(MESSAGE_KEY_START_ACTIVITY);outbox_sent_callback(&outbox,NULL);
@@ -94,6 +95,13 @@ int main(void){
  reply=(DictionaryIterator){0};dict_write_cstring(&reply,MESSAGE_KEY_ACTIVITY_ID,"finished");
  dict_write_int32(&reply,MESSAGE_KEY_STRAVA_STATUS,HistoryStravaFailed);
  inbox_received_callback(&reply,NULL);assert(g_pacelet.finished_strava_status==HistoryStravaFailed);
+ int pulses_before=pulses;
+ dict_find(&reply,MESSAGE_KEY_STRAVA_STATUS)->value->int32=HistoryStravaUploaded;
+ inbox_received_callback(&reply,NULL);
+ assert(pulses==pulses_before+1 && g_pacelet.upload_success_ticks==3);
+ g_pacelet.upload_success_ticks=0;
+ inbox_received_callback(&reply,NULL);
+ assert(pulses==pulses_before+1 && !g_pacelet.upload_success_ticks);
  puts("ok - upload feedback applies only to the matching saved activity");
 
  g_pacelet.activity_state=ActivityStateRecovery;
@@ -121,6 +129,25 @@ int main(void){
  g_pacelet.pending_command=0;
  puts("ok - recovery waits for matching finish acknowledgement, then gets upload status and pending flag together");
 
+ reply=(DictionaryIterator){0};
+ dict_write_int32(&reply,MESSAGE_KEY_ACTIVITY_STATE,PhoneActivityStateRecovery);
+ dict_write_int32(&reply,MESSAGE_KEY_AUTO_RESUME,1);
+ dict_write_cstring(&reply,MESSAGE_KEY_ACTIVITY_ID,"track");
+ g_pacelet.activity_state=ActivityStateActive;
+ inbox_received_callback(&reply,NULL);assert(!resumes);
+ g_pacelet.activity_state=ActivityStatePaused;
+ inbox_received_callback(&reply,NULL);assert(!resumes);
+ g_pacelet.activity_state=ActivityStateActive;
+ g_pacelet.pending_command=MESSAGE_KEY_FINISH_ACTIVITY;
+ inbox_received_callback(&reply,NULL);assert(!resumes);
+ g_pacelet.pending_command=0;
+ inbox_received_callback(&reply,NULL);assert(resumes==1);
+ watch_services_save_activity_state();
+ watch_services_load_activity_state();
+ assert(g_pacelet.restored_active);
+ inbox_received_callback(&reply,NULL);assert(resumes==2);
+ inbox_received_callback(&reply,NULL);assert(resumes==2);
+ puts("ok - only a matching active watch session can request automatic recovery");
  g_pacelet.activity_state=ActivityStateActive;g_pacelet.page=PageRoute;
  strcpy(g_pacelet.activity_id,"track");
  busy=1;assert(!watch_services_request_route());

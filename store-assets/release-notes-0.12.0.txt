@@ -1,0 +1,7 @@
+Each kilometre now brings two longer vibrations and a rising two-note watch chime. Speaker mute and Quiet Time silence the chime.
+
+After an interruption, Pacelet automatically resumes on fresh GPS lock if the watch and phone agree you were recording and the phone checkpoint is at most five minutes old. Paused activities stay paused. Distance during the gap is excluded.
+
+The watch now shows when Strava is processing your upload and vibrates once with a checkmark when it succeeds.
+
+Strava requires your own API client. Its secret and tokens stay in Pebble app settings on your phone.

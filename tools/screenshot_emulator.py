@@ -241,6 +241,8 @@ def drive_to_screen(args, env, lock_delay):
         # relaunch the watch app. PebbleKit JS restarts with the app and should
         # offer the persisted draft instead of silently starting over.
         wait(16.0, args.dry_run)
+        click(args, 'up', env)  # Paused drafts retain manual recovery.
+        wait(1.0, args.dry_run)
         # BACK now pauses safely. Reinstall directly to interrupt/relaunch.
         # Reinstalling the same UUID relaunches the app without clearing its
         # persisted watch or PebbleKit JS data. This avoids depending on the
@@ -455,9 +457,12 @@ def capture_shared_flow(args, sim_env, base_env, lock_delay):
         press('back')
         press('back')
         start_recording()
-        # Pause/resume sends immediate phone checkpoints. This leaves an active
-        # draft to recover without waiting for the periodic checkpoint timer.
-        press('up', 0.8)
+        # A recent active draft should resume without a button press. If it
+        # doesn't, UP below will resume instead of pausing and fail the check.
+        wait(1.0, args.dry_run)
+        install_app(args, sim_env)
+        wait(lock_delay + 3.0, args.dry_run)
+        # Paused drafts retain manual recovery after relaunch.
         press('up', 0.8)
         install_app(args, sim_env)
         wait(3.0, args.dry_run)

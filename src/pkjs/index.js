@@ -596,7 +596,7 @@ function handleAppMessage(payload) {
     sendSettingsToWatch();
   }
   if (payload.REQUEST_ACTIVITY_STATE) {
-    recovery.checkpoint();
+    if (!recovery.isRecoveryPending()) { recovery.checkpoint(); }
     sendActivityStateToWatch('', !!payload.REQUEST_SETTINGS);
     if (!tracker.getActiveActivity()) sendUploadStateToWatch(store.getActivities()[0]);
   }

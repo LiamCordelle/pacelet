@@ -21,7 +21,22 @@ HealthValue health_service_sum_today(int m){return steps_today;}
 HealthValue health_service_peek_current_value(int m){return bpm;}
 bool health_service_set_heart_rate_sample_period(int p){return true;}
 void vibes_short_pulse(void){} void vibes_long_pulse(void){} void vibes_double_pulse(void){}
-void vibes_enqueue_custom_pattern(VibePattern p){assert(p.num_segments==3);}
+static int split_vibes, chimes;
+static bool muted, quiet;
+bool speaker_is_muted(void){return muted;}
+bool quiet_time_is_active(void){return quiet;}
+void vibes_enqueue_custom_pattern(VibePattern p){
+ assert(p.num_segments==3);
+ assert(p.durations[0]==180 && p.durations[1]==120 && p.durations[2]==360);
+ split_vibes++;
+}
+bool speaker_play_notes(const SpeakerNote *notes,uint32_t count,uint8_t volume){
+ assert(count==3 && volume==80);
+ assert(notes[0].midi_note==84 && !notes[1].midi_note && notes[2].midi_note==91);
+ assert(notes[0].duration_ms+notes[1].duration_ms==300);
+ chimes++;
+ return false; // A busy speaker must not block the split.
+}
 void light_enable_interaction(void){lights++;}
 void window_stack_pop_all(bool a){exits++;}
 void watch_ui_mark_dirty(void){} void watch_ui_apply_theme(void){}
@@ -47,6 +62,24 @@ static void fresh_activity(void){
  g_pacelet.pending_command=0;snprintf(g_pacelet.activity_id,sizeof(g_pacelet.activity_id),"test-id");
 }
 int main(void){
+ fresh_activity();
+ activity_controller_handle_phone_activity_state(PhoneActivityStateRecovery);
+ activity_controller_request_recovery_resume();
+ assert(last_command==MESSAGE_KEY_RECOVER_ACTIVITY);
+ assert(strcmp(g_pacelet.recovery_message,"WAITING FOR GPS")==0);
+ activity_controller_handle_phone_activity_state(PhoneActivityStateActive);
+ assert(g_pacelet.activity_state==ActivityStateActive && !g_pacelet.pending_command);
+ puts("ok - automatic recovery uses the same GPS-gated resume as UP");
+ fresh_activity();
+ g_pacelet.activity_state=ActivityStateFinished;
+ g_pacelet.upload_success_ticks=3;
+ g_pacelet.overlay=OverlayInvitation;
+ activity_controller_handle_tick();
+ assert(g_pacelet.upload_success_ticks==3);
+ g_pacelet.overlay=OverlayNone;
+ for(int i=0;i<3;i++)activity_controller_handle_tick();
+ assert(!g_pacelet.upload_success_ticks);
+ puts("ok - upload confirmation remains visible for three ticks after overlays close");
  fresh_activity();g_pacelet.pending_command=MESSAGE_KEY_START_ACTIVITY;
  snprintf(g_pacelet.recovery_message,sizeof(g_pacelet.recovery_message),"GPS LOST");
  activity_controller_handle_phone_activity_state(PhoneActivityStateNone);
@@ -98,7 +131,13 @@ int main(void){
  pause_activity();assert(hr_sends==2);
  puts("ok - HR batches five timestamped samples and flushes before pausing");
  fresh_activity();lights=0;activity_controller_handle_distance(1000);assert(lights==1);assert((g_pacelet.overlay == OverlaySplit));
- puts("ok - split turns on backlight");
+ activity_controller_handle_distance(1001);
+ assert(split_vibes==1 && chimes==1);
+ muted=true;activity_controller_handle_distance(2000);muted=false;
+ quiet=true;activity_controller_handle_distance(3000);quiet=false;
+ assert(split_vibes==3 && chimes==1);
+ assert(lights==3 && g_pacelet.overlay==OverlaySplit);
+ puts("ok - splits alert once, keeping vibration and backlight when the speaker is unavailable");
  fresh_activity();
  for(int i=0;i<5;i++){
    clock_s+=2;pause_activity();clock_s+=2;resume_activity();

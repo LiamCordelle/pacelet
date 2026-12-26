@@ -84,6 +84,8 @@ async function main(){
   // An incremental package reuses the store client during its existing
   // window. No secret provisioning, expiry change or deployment here.
   const update=action==='build-update';
+  const suffix=update && process.env.PACELET_BUILD_ID || '';
+  check(!suffix || /^[a-f0-9]{16}$/.test(suffix));
   const subdomain=update?(await api('/workers/subdomain')).subdomain:
     await closed(api,action==='verify' || action==='build-store');
   if(update){
@@ -150,7 +152,7 @@ async function main(){
         const body=JSON.parse(session.calls[1].body);
         check(validBatch(body) && body.counters.every(row=>row.metric.startsWith('history_')));
       }
-      const file='pacelet-'+version+'.pbw';
+      const file='pacelet-'+version+(suffix?'-'+suffix:'')+'.pbw';
       fresh(file,bytes);
       fresh(file+'.sha256',hash(bytes)+'  '+file+'\n');
       console.log('Verified store package:',file,hash(bytes));

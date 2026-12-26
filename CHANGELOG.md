@@ -7,6 +7,17 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-26
+
+### Added
+
+- Kilometre splits use longer vibration pulses and a two-note watch chime.
+  Speaker mute and Quiet Time silence the chime.
+- Recent interrupted recordings resume automatically after fresh GPS lock when
+  the watch and phone agree on the active session. Paused drafts stay paused.
+- The watch distinguishes sending from Strava processing, then shows a
+  checkmark and vibrates once when Strava confirms the upload.
+
 ## [0.11.0] - 2026-12-24
 
 ### Added

@@ -67,6 +67,8 @@ Coordinates durable partial activities without owning their data model:
 
 - Writes a draft immediately on state changes and every 15 seconds while active
 - Restores a valid draft in a paused recovery state when PebbleKit JS starts
+- Offers `AUTO_RESUME` only for an unpaused checkpoint at most five minutes old.
+  A state query during recovery leaves the original checkpoint intact.
 - Waits for a fresh GPS lock before resuming on a new GPS segment
 - Matches resume, finish, and discard requests to the activity ID
 - Clears the draft only after a successful save or confirmed discard
