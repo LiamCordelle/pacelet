@@ -61,7 +61,7 @@ function createOutbox(store, now) {
     return result;
   }
 
-  function record(key, body) {
+  function record(key, body, calendar, reads) {
     if (!key || typeof key !== 'string') { return null; }
     var entries = read();
     if (entries.some(function(e) { return e.key === key; })) { return null; }
@@ -69,7 +69,7 @@ function createOutbox(store, now) {
     if (!valid(encoded)) { return null; }
     var entry = {key: key, status: 'pending', created: now(), body: encoded};
     entries.unshift(entry);
-    return store.setSubmissions(entries.slice(0, LIMIT), key) ? entry : null;
+    return store.setSubmissions(entries.slice(0, LIMIT), key, calendar, reads) ? entry : null;
   }
 
   // Commit all entries and the one-time flag together before any request.

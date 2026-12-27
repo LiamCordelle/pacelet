@@ -141,7 +141,7 @@ run('activity store quarantines corrupt active drafts', function() {
   );
 });
 
-run('saving an activity again replaces its prior copy', function() {
+run('a repeated save preserves the committed workout', function() {
   var store = createStore(createMemoryStorage());
   var activity = sampleActivity('same-id');
   store.saveActivity(activity);
@@ -149,7 +149,7 @@ run('saving an activity again replaces its prior copy', function() {
   store.saveActivity(activity);
 
   assert.strictEqual(store.getActivities().length, 1);
-  assert.strictEqual(store.getActivity('same-id').distanceM, 999);
+  assert.strictEqual(store.getActivity('same-id').distanceM, sampleActivity('same-id').summaryDistanceM);
 });
 
 run('history messages compact saved activities for the watch', function() {
@@ -715,4 +715,91 @@ run('token response preserves settings saved during the request', function() {
   respond(null,{status:200,text:JSON.stringify({access_token:'new',refresh_token:'new-refresh',expires_at:9999999999})});
   assert.strictEqual(store.getSettings().darkMode,true);assert.strictEqual(store.getSettings().hrZone2Bpm,145);
   assert.strictEqual(store.getSettings().stravaAccessToken,'new');
+});
+
+run('a failed history read cannot erase earlier workouts', function() {
+  var storage = createMemoryStorage(), store = createStore(storage);
+  store.saveActivity(sampleActivity('old'));
+  var get = storage.getItem;
+  storage.getItem = function() { throw Error('read failed'); };
+  assert.strictEqual(store.saveActivity(sampleActivity('new')),false);
+  storage.getItem = get;
+  assert.strictEqual(store.getActivities()[0].id,'old');
+  storage.setItem(ActivityStore.ACTIVITIES_KEY,'{broken');
+  assert.strictEqual(store.saveActivity(sampleActivity('new')),false);
+  assert.strictEqual(storage.getItem(ActivityStore.ACTIVITIES_KEY),'{broken');
+});
+
+run('restart picks up only queued uploads and ignores a refresh after disconnection', function() {
+  var store = createStore(createMemoryStorage()), requests = [];
+  store.setSettings({stravaEnabled:true,stravaAutoUpload:true,stravaClientId:'42',
+    stravaClientSecret:'test',stravaRefreshToken:'refresh',stravaScope:'activity:write'});
+  store.saveActivity(sampleActivity('manual'));
+  store.saveActivity(sampleActivity('queued'),true);
+  var service = StravaService.createStravaService({store:store,request:function(req,done){
+    requests.push({req:req,done:done});
+  }});
+  service.resumePendingUploads();
+  assert.strictEqual(requests.length,1);
+  assert.strictEqual(store.getActivity('manual').stravaStatus,'not_uploaded');
+  assert.strictEqual(store.getActivity('queued').stravaStatus,'uploading');
+  store.setSettings({stravaEnabled:false,stravaAutoUpload:false});
+  requests[0].done(null,{status:200,text:JSON.stringify({access_token:'late',refresh_token:'late'})});
+  assert.strictEqual(store.getSettings().stravaRefreshToken,'');
+  assert.strictEqual(requests.length,1);
+  assert.strictEqual(store.getActivity('queued').stravaStatus,'failed');
+});
+
+run('queued uploads are tied to the original Strava connection', function() {
+  var storage = createMemoryStorage(), store = createStore(storage);
+  var first = {stravaEnabled:true,stravaAutoUpload:true,stravaClientId:'42',
+    stravaClientSecret:'test',stravaRefreshToken:'first',stravaScope:'activity:write'};
+  store.setSettings(first);
+  store.saveActivity(sampleActivity('old'),true);
+  store.setSettings(Object.assign({},first,{stravaRefreshToken:'second'}));
+  store = createStore(storage);
+  var service = StravaService.createStravaService({store:store,
+    request:function(){throw Error('Unexpected upload');}});
+  service.resumePendingUploads();
+  assert.strictEqual(store.getActivity('old').stravaStatus,'skipped');
+  store.saveActivity(sampleActivity('current'),true);
+  storage.setItem = function(){throw Error('full');};
+  assert.strictEqual(service.retryActivity(store.getActivity('current')).ok,false);
+  assert.strictEqual(store.setSettings({stravaEnabled:false}),null);
+  assert.strictEqual(createStore(storage).getSettings().stravaEnabled,false);
+});
+
+run('multiple queued uploads share a single token refresh after restart',function(){
+  var storage = createMemoryStorage(), store = createStore(storage), requests = [];
+  store.setSettings({stravaEnabled:true,stravaAutoUpload:true,stravaClientId:'42',
+    stravaClientSecret:'test',stravaRefreshToken:'first',stravaScope:'activity:write'});
+  store.saveActivity(sampleActivity('one'),true);
+  store.saveActivity(sampleActivity('two'),true);
+  var service = StravaService.createStravaService({store:createStore(storage),
+    request:function(req,done){requests.push({req:req,done:done});}});
+  service.resumePendingUploads();
+  assert.strictEqual(requests.length,1);
+  requests[0].done(null,{status:200,text:JSON.stringify({access_token:'access',
+    refresh_token:'rotated',expires_at:9999999999})});
+  assert.strictEqual(requests.length,3);
+  assert.ok(requests.slice(1).every(function(r){return r.req.url === Strava.UPLOAD_URL;}));
+});
+
+run('a replacement authorization cannot upload under the previous account', function() {
+  var store = createStore(createMemoryStorage()), calls = [];
+  store.setSettings({stravaEnabled:true,stravaAutoUpload:true,stravaClientId:'42',
+    stravaClientSecret:'test',stravaAccessToken:'old',stravaRefreshToken:'old',stravaExpiresAt:9999999999});
+  store.setSettings(Object.assign({},store.getSettings(),{stravaAuthorizationCode:'new'}));
+  var service = StravaService.createStravaService({store:store,request:function(req,done){
+    calls.push(req.url);
+    done(null,{status:400,text:'{}'});
+  }});
+  service.exchangeAuthorizationCode(function(err){assert.ok(err);});
+  assert.strictEqual(store.getSettings().stravaAccessToken,'');
+  assert.strictEqual(store.getSettings().stravaRefreshToken,'');
+  assert.ok(!Strava.isConfigured(store.getSettings()));
+  var a = sampleActivity('after');
+  store.saveActivity(a);
+  service.maybeUpload(a);
+  assert.deepStrictEqual(calls,[Strava.TOKEN_URL]);
 });

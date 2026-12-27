@@ -36,7 +36,7 @@ const general = {
   monthly_milestone: ['5', '10', '20'],
   feature: ['history', 'history_detail', 'button_guide', 'laps', 'route'],
   laps_view: viewTimes, route_view: viewTimes, connection: ['reconnected'],
-  app_version: ['0.9.1', '0.10.0', '0.11.0', '0.12.0', '0.13.0'], platform: ['ios', 'android'], motion: ['full', 'key_moments', 'off'],
+  app_version: ['0.9.1', '0.10.0', '0.11.0', '0.12.0', '0.13.0', '0.13.1'], platform: ['ios', 'android'], motion: ['full', 'key_moments', 'off'],
   strava_enabled: yesNo, strava_configured: yesNo, strava_auto: yesNo,
   gps: ['locked', 'failed', 'cancelled'],
   gps_lock: ['under_5s', '5_15s', '15_30s', '30_60s', '60s_plus'],

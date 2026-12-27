@@ -184,6 +184,7 @@ typedef struct {
   uint8_t pause_windows[60];
   uint8_t pause_windows_size;
   bool restored_active;
+  bool automatic_resume;
   bool recovery_phone_draft_available;
   int32_t recovery_moving_s;
   int32_t activity_checkpointed_at;

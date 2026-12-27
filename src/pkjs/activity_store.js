@@ -20,6 +20,8 @@ function createActivityStore(options) {
   };
   var log = options.log || function() {};
   var maxActivities = options.maxActivities || MAX_STORED_ACTIVITIES;
+  var stravaRevision = 0;
+  var usageReadFailures = 0;
   var settings = loadSettings();
 
   // Compact HR on disk while preserving the existing runtime/export shape.
@@ -45,6 +47,7 @@ function createActivityStore(options) {
       var raw = storage.getItem(key);
       return raw ? JSON.parse(raw, storageReviver) : fallback;
     } catch (e) {
+      if (key === USAGE_KEY) { usageReadFailures++; }
       log(label + ' read failed');
       return fallback;
     }
@@ -161,23 +164,72 @@ function createActivityStore(options) {
   }
 
   function loadSettings() {
-    return normalizeSettings(
-      readJson(SETTINGS_KEY, null, 'Settings')
-    );
+    var stored = readJson(SETTINGS_KEY, null, 'Settings');
+    stravaRevision = stored && stored.stravaRevision || 0;
+    var loaded = normalizeSettings(stored);
+    if (loaded) { loaded.stravaRevision = stravaRevision; }
+    return loaded;
   }
 
   function getSettings() {
     return settings;
   }
 
-  function setSettings(value) {
-    settings = normalizeSettings(value);
-    writeJson(SETTINGS_KEY, settings, 'Settings');
+  function setSettings(value, tokenUpdate) {
+    var next = normalizeSettings(value);
+    if (!tokenUpdate && next.stravaAuthorizationCode) {
+      // The configuration form also contains the previous account's tokens.
+      // Do not use them while waiting for a replacement authorization.
+      next.stravaAccessToken = next.stravaRefreshToken = next.stravaScope = '';
+      next.stravaExpiresAt = 0;
+    } else if (!tokenUpdate && next.stravaAccessToken === settings.stravaAccessToken &&
+        next.stravaRefreshToken !== settings.stravaRefreshToken) {
+      next.stravaAccessToken = next.stravaScope = '';
+      next.stravaExpiresAt = 0;
+    }
+    // The revision stays local. A replacement connection cannot inherit
+    // queued automatic uploads. A routine token rotation keeps the revision.
+    var changed = !tokenUpdate && ['stravaEnabled', 'stravaAutoUpload',
+      'stravaClientId', 'stravaClientSecret', 'stravaRefreshToken',
+      'stravaAccessToken', 'stravaAuthorizationCode'].some(function(key) {
+        return next[key] !== settings[key];
+      });
+    if (changed) { stravaRevision = String(Math.random()).slice(2); }
+    next.stravaRevision = stravaRevision;
+    if (!writeJson(SETTINGS_KEY, next, 'Settings')) {
+      if (changed && settings.stravaEnabled) {
+        // Prefer keeping all non-connection preferences. If even the
+        // smaller record will not fit, remove the stale authorization.
+        next = normalizeSettings({motionMode: settings.motionMode,
+          hrZone1Bpm: settings.hrZone1Bpm, hrZone2Bpm: settings.hrZone2Bpm,
+          hrZone3Bpm: settings.hrZone3Bpm});
+        if (!writeJson(SETTINGS_KEY, next, 'Disabled settings')) {
+          removeKey(SETTINGS_KEY, 'Strava settings');
+        }
+        settings = next;
+      }
+      return null;
+    }
+    settings = next;
     return settings;
   }
 
+  // Only a genuinely absent key is an empty history. A failed read must
+  // never become the starting point for a replacement history.
+  function readHistory() {
+    try {
+      var raw = storage.getItem(ACTIVITIES_KEY);
+      var rows = raw == null ? [] : JSON.parse(raw, storageReviver);
+      if (Array.isArray(rows) && rows.every(function(row) {
+        return row && typeof row.id === 'string' && row.id;
+      })) { return rows; }
+    } catch (ignored) {}
+    log('Activity history unavailable');
+    return null;
+  }
+
   function getActivities() {
-    return readJson(ACTIVITIES_KEY, [], 'Activity history') || [];
+    return readHistory() || [];
   }
 
   function getActivity(activityId) {
@@ -215,8 +267,11 @@ function createActivityStore(options) {
     return summaries;
   }
 
-  function saveActivity(activity) {
-    var history = getActivities();
+  function saveActivity(activity, queueUpload) {
+    var history = readHistory();
+    if (!history) { return false; }
+    // A replayed finish must not replace a committed workout or its upload.
+    if (history.some(function(row) { return row.id === activity.id; })) { return true; }
     var storedActivity = {
       id: activity.id,
       type: activity.type,
@@ -231,12 +286,10 @@ function createActivityStore(options) {
       hrZoneThresholds: activity.hrZoneThresholds,
       gpsDiagnostics: activity.gpsDiagnostics,
       speedCentiMps: activity.summarySpeedCentiMps,
-      stravaStatus: 'not_uploaded'
+      stravaStatus: queueUpload ? 'queued' : 'not_uploaded'
     };
 
-    history = history.filter(function(existingActivity) {
-      return existingActivity.id !== storedActivity.id;
-    });
+    if (queueUpload) { storedActivity.stravaRevision = stravaRevision; }
     history.unshift(storedActivity);
     if (history.length > maxActivities) {
       history = history.slice(0, maxActivities);
@@ -317,6 +370,10 @@ function createActivityStore(options) {
     var draft;
     try {
       raw = storage.getItem(ACTIVE_ACTIVITY_KEY);
+    } catch (unavailable) {
+      return undefined;
+    }
+    try {
       if (!raw) {
         return null;
       }
@@ -339,6 +396,12 @@ function createActivityStore(options) {
   }
 
   return {
+    stravaRevision: function() { return stravaRevision; },
+    usageReadFailures: function() { return usageReadFailures; },
+    committed: function(id) {
+      var history = readHistory();
+      return history && history.some(function(a) { return a.id === id; });
+    },
     answerUsageInvitation: answerUsageInvitation,
     getUsageChoice: getUsageChoice,
     getUsageCounters: function() {
@@ -371,6 +434,19 @@ function createActivityStore(options) {
       if (result !== 'resumed') { delete grant.activeKey; }
       return writeJson(USAGE_KEY, grant, 'Sharing choice', true);
     },
+    // Delivery finishes before the asynchronous upload result. Carry only
+    // bounded outcome counts forward, never an upload ID or response.
+    recordUploadOutcome: function(result) {
+      var grant = sharingGrant();
+      if (!grant) { return; }
+      var counts = grant.uploadCounts || {};
+      counts[result] = Math.min(8, (counts[result] || 0) + 1);
+      updateGrant('uploadCounts', counts);
+    },
+    uploadCounts: function() {
+      var grant = sharingGrant();
+      return grant && grant.uploadCounts;
+    },
     recoveryCounts: function() {
       var grant = sharingGrant();
       return grant && grant.recovery;
@@ -402,12 +478,15 @@ function createActivityStore(options) {
       var grant = sharingGrant();
       return grant && grant.submissions || [];
     },
-    setSubmissions: function(entries, completedKey) {
+    setSubmissions: function(entries, completedKey, calendar, reads) {
+      if (reads !== undefined && reads !== usageReadFailures) { return false; }
       var grant = sharingGrant();
       if (!grant) { return false; }
       if (completedKey) {
         // Consume the counts in the very same write that queues their retry.
         delete grant.recovery;
+        delete grant.uploadCounts;
+        if (calendar) { grant.calendar = calendar; }
         if (grant.activeKey === completedKey) { delete grant.activeKey; }
       }
       grant.submissions = entries;

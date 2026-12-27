@@ -144,6 +144,9 @@ void watch_services_save_activity_state(void) {
   state.total_paused_steps = g_pacelet.total_paused_steps;
   state.current_steps = g_pacelet.current_steps;
   state.pending_command = g_pacelet.pending_command;
+  // Unmarked recovery requests from earlier builds also require freshness.
+  state.reserved = state.pending_command == MESSAGE_KEY_RECOVER_ACTIVITY &&
+      !g_pacelet.automatic_resume;
   snprintf(state.activity_id, sizeof(state.activity_id), "%s",
            g_pacelet.activity_id);
   persist_write_data(ACTIVITY_STATE_KEY, &state, sizeof(state));
@@ -197,6 +200,8 @@ void watch_services_load_activity_state(void) {
   g_pacelet.current_steps_available =
       state.activity_start_steps_today >= 0;
   g_pacelet.pending_command = state.pending_command;
+  g_pacelet.automatic_resume = state.pending_command == MESSAGE_KEY_RECOVER_ACTIVITY &&
+      state.reserved != 1;
   state.activity_id[sizeof(state.activity_id) - 1] = '\0';
   snprintf(g_pacelet.activity_id, sizeof(g_pacelet.activity_id), "%s",
            state.activity_id);
@@ -356,6 +361,9 @@ static bool send_command(uint32_t command_key, bool mark_pending) {
   }
 
   dict_write_uint8(iter, command_key, 1);
+  if (command_key == MESSAGE_KEY_RECOVER_ACTIVITY && g_pacelet.automatic_resume) {
+    dict_write_uint8(iter, MESSAGE_KEY_AUTO_RESUME, 1);
+  }
   if (command_key == MESSAGE_KEY_REQUEST_GPS || command_key == MESSAGE_KEY_CANCEL_GPS_SEARCH) {
     dict_write_int32(iter, MESSAGE_KEY_GPS_REQUEST_ID, g_pacelet.gps_request_id);
   }
@@ -656,6 +664,15 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
              gps_error->value->cstring);
   }
 
+  // Drop the old session before installing the new distance and metrics.
+  if (phone_activity_state && reply_id && !summary_points &&
+      phone_activity_state->value->int32 != PhoneActivityStateNone &&
+      g_pacelet.activity_id[0] &&
+      strcmp(g_pacelet.activity_id, reply_id->value->cstring) != 0) {
+    pacelet_model_reset_activity(false);
+    g_pacelet.usage_signals = 0;
+  }
+
   Tuple *distance = dict_find(iter, MESSAGE_KEY_DISTANCE_M);
   if (distance) {
     if (phone_activity_state &&
@@ -883,7 +900,7 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
            (g_pacelet.activity_state == ActivityStateRecovery && g_pacelet.restored_active));
       g_pacelet.restored_active = false;
       activity_controller_handle_phone_activity_state(state);
-      if (resume) activity_controller_request_recovery_resume();
+      if (resume) activity_controller_request_recovery_resume(true);
     }
   }
 

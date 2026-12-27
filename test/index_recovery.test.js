@@ -854,3 +854,111 @@ run('a restored draft cannot grant itself consent after a withdrawal, late opt-i
     assert.ok(!f.store.recoveryCounts());
   });
 });
+
+function recording(storage) {
+  var phone = launchRuntime(storage);
+  phone.ready();
+  phone.send({REQUEST_GPS:1});
+  phone.send({START_ACTIVITY:1, ACTIVITY_TYPE:1});
+  return phone;
+}
+
+run('failed final checkpoint and history writes keep the latest recording for retry', function() {
+  var storage = createMemoryStorage(), clock = 1800000000000;
+  Date.now = function() { return clock; };
+  var phone = recording(storage);
+  clock += 60000;
+  phone.send({REQUEST_ACTIVITY_STATE:1});
+  var write = storage.setItem;
+  storage.setItem = function() { throw Error('quota'); };
+  clock += 120000;
+  phone.send({PAUSE_ACTIVITY:1});
+  phone.send({FINISH_ACTIVITY:1});
+  assert.strictEqual(latestMessageWith(phone.messages,'ACTIVITY_STATE',3).ACTIVITY_MOVING_S,180);
+  storage.setItem = write;
+  clock += 20000;
+  phone.send({FINISH_ACTIVITY:1});
+  assert.strictEqual(JSON.parse(storage.getItem(ActivityStore.ACTIVITIES_KEY))[0].movingTimeS,180);
+});
+
+run('failed draft cleanup cannot resurrect an already committed activity', function() {
+  var storage = createMemoryStorage(), phone = recording(storage);
+  var remove = storage.removeItem;
+  storage.removeItem = function() { throw Error('interrupted'); };
+  phone.send({FINISH_ACTIVITY:1});
+  storage.removeItem = remove;
+  assert.ok(storage.getItem(ActivityStore.ACTIVE_ACTIVITY_KEY));
+  var next = launchRuntime(storage);
+  next.ready();
+  assert.strictEqual(latestMessageWith(next.messages,'ACTIVITY_STATE',3),null);
+  assert.strictEqual(storage.getItem(ActivityStore.ACTIVE_ACTIVITY_KEY),null);
+});
+
+run('direct recovered save honours offline pauses without counting downtime', function() {
+  [0, 40000, 90000].forEach(function(end) {
+    var storage = createMemoryStorage(), base = 1800000000000, clock = base;
+    Date.now = function() { return clock; };
+    var phone = recording(storage);
+    for (var i=1;i<=6;i++) {
+      clock += 10000;
+      navigator.geolocation.watchSuccess({coords:{latitude:51.5074+i*0.00018,longitude:-0.1278,accuracy:5}});
+    }
+    phone.send({REQUEST_ACTIVITY_STATE:1});
+    clock += 30000;
+    var restarted = launchRuntime(storage);
+    restarted.ready();
+    var bytes = Buffer.alloc(12);
+    bytes.writeUIntLE(base+20000,0,6);
+    if (end) bytes.writeUIntLE(base+end,6,6);
+    restarted.send({FINISH_ACTIVITY:1, PAUSE_WINDOWS:Array.from(bytes)});
+    var row = JSON.parse(storage.getItem(ActivityStore.ACTIVITIES_KEY))[0];
+    assert.strictEqual(row.movingTimeS,end===40000?40:20);
+    assert.ok(row.points.length && row.points.every(function(p) {
+      return p.t < base+20000 || (end && p.t >= base+end);
+    }));
+  });
+});
+
+run('automatic recovery expires during GPS search and manual resume remains available', function() {
+  var storage = createMemoryStorage(), clock = 1800000000000;
+  Date.now = function() { return clock; };
+  var id = latestMessageWith(recording(storage).messages,'ACTIVITY_STATE',1).ACTIVITY_ID;
+  clock += 30000;
+  var phone = launchRuntime(storage,{manualGps:true});
+  phone.ready();
+  phone.send({RECOVER_ACTIVITY:1,AUTO_RESUME:1,ACTIVITY_ID:id});
+  assert.ok(latestMessageWith(phone.messages,'RECOVERY_MESSAGE','WAITING FOR GPS'));
+  clock += 3600000;
+  phone.fix();
+  phone.send({RECOVER_ACTIVITY:1,AUTO_RESUME:1,ACTIVITY_ID:id});
+  assert.strictEqual(latestMessageWith(phone.messages,'ACTIVITY_STATE',1),null);
+  phone.send({RECOVER_ACTIVITY:1,ACTIVITY_ID:id});
+  assert.ok(latestMessageWith(phone.messages,'ACTIVITY_STATE',1));
+});
+
+run('transient draft and history read errors cannot hide or resurrect workouts',function(){
+  var storage = createMemoryStorage();
+  recording(storage);
+  var get = storage.getItem, failures = 2;
+  storage.getItem = function(key) {
+    if (key===ActivityStore.ACTIVE_ACTIVITY_KEY && failures-- > 0) { throw Error('unavailable'); }
+    return get(key);
+  };
+  var phone = launchRuntime(storage);
+  phone.ready();
+  assert.ok(get(ActivityStore.ACTIVE_ACTIVITY_KEY));
+  phone.send({START_ACTIVITY:1,ACTIVITY_TYPE:0});
+  assert.ok(latestMessageWith(phone.messages,'ACTIVITY_STATE',3));
+  var draft = get(ActivityStore.ACTIVE_ACTIVITY_KEY);
+  phone.send({FINISH_ACTIVITY:1});
+  storage.setItem(ActivityStore.ACTIVE_ACTIVITY_KEY,draft);
+  failures = 1;
+  storage.getItem = function(key) {
+    if (key===ActivityStore.ACTIVITIES_KEY && failures-- > 0) { throw Error('unavailable'); }
+    return get(key);
+  };
+  phone = launchRuntime(storage);
+  phone.ready();
+  assert.strictEqual(latestMessageWith(phone.messages,'ACTIVITY_STATE',3),null);
+  assert.strictEqual(get(ActivityStore.ACTIVE_ACTIVITY_KEY),null);
+});

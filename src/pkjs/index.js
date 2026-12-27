@@ -106,11 +106,14 @@ var tracker = TrackerCore.createTrackerCore({
 var recovery;
 
 function handleRecoveryPosition(position) {
-  if (recovery && recovery.tryPendingResume(position)) {
+  if (!recovery || !recovery.isResumePending()) { return; }
+  if (recovery.tryPendingResume(position)) {
     diagnostic('resumed');
     usage.outcome('recovery', 'resumed');
     log('Recovered activity resumed after GPS lock');
     sendActivityStateToWatch('ACTIVITY RESUMED');
+  } else if (!recovery.isResumePending()) {
+    sendActivityStateToWatch('RESUME MANUALLY');
   }
 }
 
@@ -198,6 +201,14 @@ function sendActivityStateToWatch(message, includeSettings, pauseWindows) {
 function startActivity(typeValue) {
   var position = gps.getLatestPosition();
   var started;
+  if (recovery.storageBlocked()) {
+    if (recovery.restore()) { usage.restore(tracker.getActiveActivity().id); }
+    if (recovery.storageBlocked()) {
+      gps.stopIfIdle();
+      sendActivityStateToWatch('STORAGE UNAVAILABLE');
+      return;
+    }
+  }
   if (tracker.getActiveActivity()) {
     sendActivityStateToWatch(recovery.isRecoveryPending() ?
       'RECOVERY REQUIRED' : '');
@@ -267,9 +278,9 @@ function resumeActivity(activityId, pauseWindows) {
   sendActivityStateToWatch('', false, pauseWindows);
 }
 
-function resumeRecoveredActivity(activityId) {
+function resumeRecoveredActivity(activityId, automatic) {
   var result = recovery.requestResume(
-    activityId, gps.getLatestPosition());
+    activityId, gps.getLatestPosition(), automatic);
   if (result === 'waiting') {
     gps.start();
     sendActivityStateToWatch('WAITING FOR GPS');
@@ -336,16 +347,18 @@ function finishActivity(activityId, pauseWindows) {
     return;
   }
 
-  if (pauseWindows && !recovery.isRecoveryPending() &&
-      !tracker.reconcileWatchState(pauseWindows, true)) {
+  var recovered = recovery.isRecoveryPending();
+  if (pauseWindows && (!recovered || pauseWindows.length) &&
+      !tracker.reconcileWatchState(pauseWindows, true, recovered)) {
     sendActivityStateToWatch('PAUSE SYNC FAILED');
     return;
   }
 
-  var recovered = recovery.isRecoveryPending();
   recovery.checkpoint();
   finishedActivity = tracker.finishActivity(gps.getLatestPosition());
-  saved = store.saveActivity(finishedActivity);
+  var preferences = store.getSettings();
+  saved = store.saveActivity(finishedActivity,
+    preferences.stravaAutoUpload && Strava.isConfigured(preferences));
   diagnostic(saved ? 'saved' : 'failed');
   recovery.recordFinished(saved);
   var diagnostics = finishedActivity.gpsDiagnostics;
@@ -365,7 +378,7 @@ function finishActivity(activityId, pauseWindows) {
     finishedActivity.movingTimeS, elapsed, pauses,
     counts.gap || 0, counts.recovered || 0, finishedActivity.id);
   if (!saved) {
-    recovery.restore();
+    recovery.restore(finishedActivity);
     sendActivityStateToWatch('SAVE FAILED');
     return;
   }
@@ -510,6 +523,10 @@ function hasSettingsPayload(payload) {
 
 function saveConfiguration(payload) {
   var settings = store.setSettings(payload);
+  if (!settings) {
+    openConfiguration('Settings could not be saved. Check phone storage and verify your Strava connection before retrying.');
+    return;
+  }
   var hadAuthorizationCode = !!settings.stravaAuthorizationCode;
 
   tracker.setHrZoneThresholds(
@@ -644,7 +661,7 @@ function handleAppMessage(payload) {
     finishActivity(payload.ACTIVITY_ID, payload.PAUSE_WINDOWS);
   }
   if (payload.RECOVER_ACTIVITY) {
-    resumeRecoveredActivity(payload.ACTIVITY_ID);
+    resumeRecoveredActivity(payload.ACTIVITY_ID, payload.AUTO_RESUME === 1);
   }
   if (payload.DISCARD_ACTIVITY) {
     discardRecoveredActivity(payload.ACTIVITY_ID);

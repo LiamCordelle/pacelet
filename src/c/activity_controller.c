@@ -541,7 +541,7 @@ static void finish_activity(void) {
   watch_ui_mark_dirty();
 }
 
-void activity_controller_request_recovery_resume(void) {
+void activity_controller_request_recovery_resume(bool automatic) {
   if (g_pacelet.activity_state != ActivityStateRecovery ||
       !g_pacelet.recovery_phone_draft_available ||
       (g_pacelet.overlay == OverlayDiscard)) {
@@ -549,6 +549,7 @@ void activity_controller_request_recovery_resume(void) {
   }
   snprintf(g_pacelet.recovery_message,
            sizeof(g_pacelet.recovery_message), "WAITING FOR GPS");
+  g_pacelet.automatic_resume = automatic;
   watch_services_send_command(MESSAGE_KEY_RECOVER_ACTIVITY);
   watch_ui_mark_dirty();
 }
@@ -834,7 +835,7 @@ void activity_controller_handle_up(void) {
   } else if (g_pacelet.activity_state == ActivityStateHistoryDetail) {
     request_selected_history_export();
   } else if (g_pacelet.activity_state == ActivityStateRecovery) {
-    activity_controller_request_recovery_resume();
+    activity_controller_request_recovery_resume(false);
   } else if (g_pacelet.activity_state == ActivityStateGps ||
              g_pacelet.activity_state == ActivityStateReady) {
     request_gps();
@@ -982,6 +983,15 @@ void activity_controller_handle_phone_activity_state(
     return;
   }
 
+  bool rejected_save = g_pacelet.pending_command == MESSAGE_KEY_FINISH_ACTIVITY &&
+      strcmp(g_pacelet.recovery_message, "PAUSE SYNC FAILED") == 0;
+  // A definite refusal after GPS resumed is not a stale acknowledgement.
+  if (rejected_save ||
+      (g_pacelet.pending_command == MESSAGE_KEY_DISCARD_ACTIVITY &&
+       strcmp(g_pacelet.recovery_message, "DISCARD FAILED") == 0)) {
+    g_pacelet.pending_command = 0;
+  }
+
   // An older acknowledgement must not undo a newer local pause/resume/finish.
   if ((g_pacelet.pending_command == MESSAGE_KEY_PAUSE_ACTIVITY &&
        phone_state == PhoneActivityStateActive) ||
@@ -996,7 +1006,14 @@ void activity_controller_handle_phone_activity_state(
 
   if (phone_state == PhoneActivityStateNone &&
       g_pacelet.pending_command == MESSAGE_KEY_START_ACTIVITY) {
-    if (strcmp(g_pacelet.recovery_message, "GPS LOST") == 0) {
+    if (strcmp(g_pacelet.recovery_message, "STORAGE UNAVAILABLE") == 0) {
+      return_to_choose();
+      pacelet_set_state(ActivityStateGps);
+      g_pacelet.gps_state = GpsStateError;
+      snprintf(g_pacelet.gps_error, sizeof(g_pacelet.gps_error), "Check phone storage");
+      vibes_short_pulse();
+      watch_ui_mark_dirty();
+    } else if (strcmp(g_pacelet.recovery_message, "GPS LOST") == 0) {
       watch_services_clear_activity_state();
       request_gps();
     }
@@ -1004,9 +1021,9 @@ void activity_controller_handle_phone_activity_state(
   }
 
   if (phone_state == PhoneActivityStateActive) {
-    bool sync_recovered_pauses = previous_state == ActivityStateRecovery &&
+    bool sync_recovered_pauses = (previous_state == ActivityStateRecovery || rejected_save) &&
         g_pacelet.pause_windows_size > 0;
-    if (previous_state == ActivityStateRecovery && pause_is_open()) {
+    if (sync_recovered_pauses && pause_is_open()) {
       write_pause_time(g_pacelet.pause_windows + g_pacelet.pause_windows_size - 6);
     }
     if (!sync_recovered_pauses) { acknowledge_pause_windows(); }

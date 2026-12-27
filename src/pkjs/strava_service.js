@@ -94,6 +94,7 @@ function createStravaService(options) {
   var log = options.log || function() {};
   var onActivityUpdate = options.onActivityUpdate || function() {};
   var polls = {};
+  var refresh = null;
 
   function isUploadPending(activity) {
     return !!activity && !!activity.stravaUploadId &&
@@ -122,7 +123,33 @@ function createStravaService(options) {
     return true;
   }
 
+  // Settings are replaced, never mutated, when the user saves a change.
+  // An old response must never reconnect a disconnected account.
+  function connectionChanged(before) {
+    var current = store.getSettings();
+    return ['stravaRevision', 'stravaEnabled', 'stravaAutoUpload', 'stravaClientId',
+      'stravaClientSecret', 'stravaAuthorizationCode', 'stravaRefreshToken',
+      'stravaAccessToken'].some(function(key) { return current[key] !== before[key]; });
+  }
+
   function refreshToken(callback) {
+    var revision = store.stravaRevision();
+    if (refresh && refresh.revision === revision) {
+      refresh.callbacks.push(callback);
+      return;
+    }
+    var pending = {revision: revision, callbacks: [callback]};
+    refresh = pending;
+    requestToken(function(err, token) {
+      if (refresh === pending) { refresh = null; }
+      pending.callbacks.forEach(function(done) {
+        if (revision !== store.stravaRevision()) { done(new Error('Strava settings changed')); }
+        else { done(err, token); }
+      });
+    });
+  }
+
+  function requestToken(callback) {
     var settings = store.getSettings();
     if (!settings.stravaRefreshToken) {
       callback(new Error('Missing Strava refresh token'));
@@ -149,9 +176,14 @@ function createStravaService(options) {
           'Strava token refresh failed', response, json)));
         return;
       }
+      if (connectionChanged(settings)) {
+        callback(new Error('Strava settings changed'));
+        return;
+      }
       settings = store.setSettings(
-        Strava.applyTokenResponse(store.getSettings(), json)
+        Strava.applyTokenResponse(store.getSettings(), json), true
       );
+      if (!settings) { callback(new Error('Cannot save Strava credentials')); return; }
       callback(null, settings.stravaAccessToken);
     });
   }
@@ -187,7 +219,14 @@ function createStravaService(options) {
           'Strava authorization failed', response, json)));
         return;
       }
-      store.setSettings(Strava.applyTokenResponse(store.getSettings(), json));
+      if (connectionChanged(settings)) {
+        callback(new Error('Strava settings changed'));
+        return;
+      }
+      if (!store.setSettings(Strava.applyTokenResponse(store.getSettings(), json), true)) {
+        callback(new Error('Cannot save Strava credentials'));
+        return;
+      }
       callback(null);
     });
   }
@@ -217,7 +256,14 @@ function createStravaService(options) {
       return;
     }
 
+    var revision = store.stravaRevision();
     setTimeoutFn(function() {
+      if (revision !== store.stravaRevision() || !Strava.isConfigured(store.getSettings())) {
+        delete polls[activityId];
+        updateActivity(activityId, {stravaStatus: 'unconfirmed',
+          stravaUploadStatus: 'Strava settings changed'});
+        return;
+      }
       request({
         method: 'GET',
         url: Strava.pollUrl(uploadId),
@@ -286,7 +332,7 @@ function createStravaService(options) {
     }, 5000);
   }
 
-  function uploadActivity(activity) {
+  function uploadActivity(activity, automatic) {
     var settings = store.getSettings();
     var saved = store.getActivity(activity.id);
     if (isUploadPending(saved)) {
@@ -305,13 +351,14 @@ function createStravaService(options) {
       return;
     }
 
-    updateActivity(activity.id, {
+    // Commit the transition before posting. Never replay an uncertain POST.
+    if (!updateActivity(activity.id, {
       stravaStatus: 'uploading',
       stravaError: '',
       stravaUploadStatus: '',
       stravaUploadId: '',
       stravaActivityId: ''
-    });
+    })) { return false; }
     log('Strava upload starting');
 
     getAccessToken(function(tokenErr) {
@@ -327,6 +374,11 @@ function createStravaService(options) {
       }
 
       settings = store.getSettings();
+      if (!Strava.isConfigured(settings) || !Strava.hasActivityWrite(settings) ||
+          (automatic && !settings.stravaAutoUpload)) {
+        updateActivity(activity.id, {stravaStatus: 'skipped', stravaError: 'Strava settings changed'});
+        return;
+      }
       upload = Strava.uploadRequest(activity, settings);
 
       request({
@@ -403,7 +455,7 @@ function createStravaService(options) {
       });
       return;
     }
-    uploadActivity(activity);
+    uploadActivity(activity, true);
   }
 
   function resumeUpload(activity) {
@@ -430,7 +482,11 @@ function createStravaService(options) {
 
   function resumePendingUploads() {
     store.getActivities().forEach(function(activity) {
-      if ((activity.stravaStatus === 'uploading' ||
+      if (activity.stravaStatus === 'queued') {
+        if (store.getSettings().stravaAutoUpload &&
+            activity.stravaRevision === store.stravaRevision()) { maybeUpload(activity); }
+        else { updateActivity(activity.id, {stravaStatus: 'skipped'}); }
+      } else if ((activity.stravaStatus === 'uploading' ||
            activity.stravaStatus === 'processing') && !activity.stravaUploadId) {
         updateActivity(activity.id, {
           stravaStatus: 'failed',
@@ -478,7 +534,9 @@ function createStravaService(options) {
             'Strava did not grant activity:write. Authorize again with that scope.'
       };
     }
-    uploadActivity(activity);
+    if (uploadActivity(activity) === false) {
+      return {ok: false, message: 'Cannot save upload status. Check phone storage and retry.'};
+    }
     return {
       ok: true,
       message:

@@ -604,11 +604,14 @@ function createTrackerCore(options) {
 
   // Reconcile the watch's target state, including pause intervals accumulated
   // offline. Repeated packets are idempotent; gaps never become GPS legs.
-  function reconcileWatchState(bytes, paused) {
+  function reconcileWatchState(bytes, paused, savingDraft) {
     if (!activeActivity || !bytes || bytes.length % 12 || bytes.length > 60) {
       return false;
     }
     var activity = activeActivity;
+    // Saving a recovered draft ends at the checkpoint, even if the watch
+    // paused or resumed later while disconnected.
+    var cutoff = savingDraft && activity.pausedAt;
     var windows = (activity.watchPauseWindows || []).map(function(w) {
       return [w[0], w[1]];
     });
@@ -627,6 +630,8 @@ function createTrackerCore(options) {
       if (start < activity.startedAt - 1000 || start > now() + 2000 ||
           (end && (end < start || end > now() + 2000))) { return false; }
       start = Math.max(start, activity.startedAt);
+      if (cutoff && start >= cutoff) { continue; }
+      if (cutoff && end >= cutoff) { end = 0; }
       for (j = 0; j < windows.length && windows[j][0] !== start; j += 1) {}
       if (j === windows.length) { windows.push([start, end]); }
       else if (end) { windows[j][1] = end; } // A retry cannot reopen a closed pause.
@@ -649,6 +654,7 @@ function createTrackerCore(options) {
       }
       else { openAt = windows[i][0]; }
     }
+    if (cutoff && !openAt) { openAt = cutoff; }
     if (paused !== !!openAt) { return false; }
     if (activity.paused === paused &&
         JSON.stringify(windows) === JSON.stringify(activity.watchPauseWindows || [])) {

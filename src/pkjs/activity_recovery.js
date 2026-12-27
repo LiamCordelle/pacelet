@@ -25,6 +25,8 @@ function createActivityRecovery(options) {
   var autoResumeCheckpoint = 0;
   var recoveryPending = false;
   var resumePending = false;
+  var automaticPending = false;
+  var blocked = false;
 
   function activeActivity() {
     return tracker.getActiveActivity();
@@ -58,10 +60,21 @@ function createActivityRecovery(options) {
     }
   }
 
-  function restore() {
-    var draft = store.getActiveActivityDraft();
+  function restore(latest) {
+    // A failed final write may also mean the last checkpoint failed.
+    var draft = latest ? {activity: latest, checkpointedAt: latest.finishedAt} :
+      store.getActiveActivityDraft();
     var restored;
-    if (!draft) {
+    // Retry transient reads once. Unavailable storage is not proof that a
+    // draft is absent or that it has not already been committed.
+    if (draft === undefined) { draft = store.getActiveActivityDraft(); }
+    blocked = draft === undefined;
+    if (!draft) { return false; }
+    var committed = !latest && store.committed(draft.activity.id);
+    if (committed === null) { committed = store.committed(draft.activity.id); }
+    if (committed === null) { blocked = true; return false; }
+    if (committed) {
+      store.clearActiveActivity();
       return false;
     }
     try {
@@ -118,10 +131,17 @@ function createActivityRecovery(options) {
     return !!activity && (!activityId || activity.id === activityId);
   }
 
-  function requestResume(activityId, position) {
+  function freshCheckpoint() {
+    var age = nowMs() - autoResumeCheckpoint;
+    return autoResumeCheckpoint && age >= 0 && age <= AUTO_RESUME_WINDOW_MS;
+  }
+
+  function requestResume(activityId, position, automatic) {
     if (!recoveryPending || !matchesActivity(activityId)) {
       return 'unavailable';
     }
+    if (automatic && (!activityId || !freshCheckpoint())) { return 'unavailable'; }
+    automaticPending = !!automatic;
     if (!tracker.canStartFromPosition(position)) {
       resumePending = true;
       return 'waiting';
@@ -134,6 +154,10 @@ function createActivityRecovery(options) {
   }
 
   function tryPendingResume(position) {
+    if (resumePending && automaticPending && !freshCheckpoint()) {
+      resumePending = false;
+      return false;
+    }
     if (!resumePending || !recoveryPending ||
         !tracker.canStartFromPosition(position)) {
       return false;
@@ -177,9 +201,7 @@ function createActivityRecovery(options) {
       (activity.paused ? STATE_PAUSED : STATE_ACTIVE);
     // Only offer a recent running checkpoint. The watch must independently
     // confirm its session and intent before requesting a GPS-gated resume.
-    var age = nowMs() - autoResumeCheckpoint;
-    if (recoveryPending && !resumePending && !message && autoResumeCheckpoint &&
-        age >= 0 && age <= AUTO_RESUME_WINDOW_MS) {
+    if (recoveryPending && !resumePending && !message && freshCheckpoint()) {
       dictionary.AUTO_RESUME = 1;
     }
     dictionary.ACTIVITY_STATE = state;
@@ -195,6 +217,7 @@ function createActivityRecovery(options) {
 
   return {
     restore: restore,
+    storageBlocked: function() { return blocked; },
     checkpoint: checkpoint,
     recordStarted: recordStarted,
     recordPaused: recordPaused,

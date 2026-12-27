@@ -1,0 +1,7 @@
+Improved saving and recovery after interruptions. Pacelet now respects offline pauses when saving a recovered workout and checks the five-minute auto-resume limit when GPS locks. You can still resume manually later.
+
+Fixed issues that could lose activity history, repeat or skip Strava uploads, or lose optional usage counts after a restart.
+
+Sharing stays off by default and is available in phone settings. Statistics exclude heart rate and location data.
+
+Strava requires your own API client. Its secret and tokens stay in Pebble app settings on your phone.

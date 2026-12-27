@@ -63,13 +63,40 @@ static void fresh_activity(void){
 }
 int main(void){
  fresh_activity();
+ g_pacelet.pending_command=MESSAGE_KEY_START_ACTIVITY;
+ strcpy(g_pacelet.recovery_message,"STORAGE UNAVAILABLE");
+ activity_controller_handle_phone_activity_state(PhoneActivityStateNone);
+ assert(g_pacelet.activity_state==ActivityStateGps && g_pacelet.gps_state==GpsStateError);
+ assert(!g_pacelet.pending_command && !strcmp(g_pacelet.gps_error,"Check phone storage"));
+ puts("ok - storage errors stop the timer and offer a retry");
+ fresh_activity();
  activity_controller_handle_phone_activity_state(PhoneActivityStateRecovery);
- activity_controller_request_recovery_resume();
+ activity_controller_request_recovery_resume(true);
+ assert(g_pacelet.automatic_resume);
  assert(last_command==MESSAGE_KEY_RECOVER_ACTIVITY);
  assert(strcmp(g_pacelet.recovery_message,"WAITING FOR GPS")==0);
  activity_controller_handle_phone_activity_state(PhoneActivityStateActive);
  assert(g_pacelet.activity_state==ActivityStateActive && !g_pacelet.pending_command);
  puts("ok - automatic recovery uses the same GPS-gated resume as UP");
+ for(int discard=0;discard<2;discard++){
+   fresh_activity();
+   g_pacelet.activity_state=discard?ActivityStateRecovery:ActivityStateFinished;
+   g_pacelet.pending_command=discard?MESSAGE_KEY_DISCARD_ACTIVITY:MESSAGE_KEY_FINISH_ACTIVITY;
+   activity_controller_handle_phone_activity_state(PhoneActivityStateActive);
+   assert(g_pacelet.pending_command);
+   strcpy(g_pacelet.recovery_message,discard?"DISCARD FAILED":"PAUSE SYNC FAILED");
+   activity_controller_handle_phone_activity_state(PhoneActivityStateActive);
+   assert(!g_pacelet.pending_command && g_pacelet.activity_state==ActivityStateActive);
+ }
+ fresh_activity();
+ g_pacelet.activity_state=ActivityStateFinished;
+ g_pacelet.pending_command=MESSAGE_KEY_FINISH_ACTIVITY;
+ g_pacelet.pause_windows_size=12;
+ g_pacelet.pause_windows[6]=1;
+ strcpy(g_pacelet.recovery_message,"PAUSE SYNC FAILED");
+ activity_controller_handle_phone_activity_state(PhoneActivityStateActive);
+ assert(g_pacelet.pause_windows_size==12 && g_pacelet.pending_command==MESSAGE_KEY_RESUME_ACTIVITY);
+ puts("ok - explicit errors after a GPS recovery race restore controls and resync closed pauses");
  fresh_activity();
  g_pacelet.activity_state=ActivityStateFinished;
  g_pacelet.upload_success_ticks=3;

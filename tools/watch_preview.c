@@ -132,6 +132,7 @@ static void fixture(int index,GContext*c,int effect,int progress) {
     case 32:
       m->back_pause_armed = true;
       break;
+    case 42:m->activity_state=ActivityStateGps;m->gps_state=GpsStateError;strcpy(m->gps_error,"Check phone storage");break;
     case 40: case 41:
       m->activity_state = ActivityStateFinished;
       m->finished_strava_status = index == 40 ? HistoryStravaProcessing : HistoryStravaUploaded;

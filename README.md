@@ -403,13 +403,15 @@ from the repository root during the existing live store window.
    builds a private store package, checks live settings, requests a store
    challenge without sending a report and dry-runs the Worker upload.
 3. Run `npm run release -- --publish X.Y.Z` from clean main. This repeats
-   preflight, deploys and verifies the version list, pushes main, publishes
-   the production PBW with release notes and pushes an annotated tag.
+   preflight, deploys and verifies the version list, pushes main and the
+   annotated tag together, verifies both and publishes the production PBW
+   with release notes.
    Existing store screenshots stay in place. Keep private archives under
    `telemetry/.wrangler/` and out of GitHub releases.
 
 These steps affect separate services. A failure leaves completed steps in
 place. Check the last successful step and the Pebble dashboard before retrying
-an upload. If the store already has the release, finish only the missing Git
-tag or tag push. If the service is closed or expired, stop and review the
+an upload. If the refs are already pushed, verify their commit and the
+private archive checksum before resuming only the missing store step.
+If the service is closed or expired, stop and review the
 [operations guide](telemetry/OPERATIONS.md) before planning a new window.

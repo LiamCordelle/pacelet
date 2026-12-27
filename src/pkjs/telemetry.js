@@ -143,7 +143,10 @@ function createTelemetry(options) {
         return result;
       });
     }),
-    ready: guarded(function() { Periods.update(periodStore, now(), increment); }),
+    ready: guarded(function() {
+      // A release closes periods only when it can also queue their totals.
+      if (!recoveryStore) { Periods.update(periodStore, now(), increment); }
+    }),
     acquisition: guarded(function(status) {
       if (status === 'start') {
         searching = now();
@@ -195,6 +198,10 @@ function createTelemetry(options) {
     outcome: guarded(function(event, result) {
       if (typeof event !== 'string' || !Object.prototype.hasOwnProperty.call(OUTCOMES, event) ||
           OUTCOMES[event].indexOf(result) < 0) { return; }
+      if (event === 'strava' && recoveryStore) {
+        recoveryStore.recordUploadOutcome(result);
+        return;
+      }
       if (event === 'recovery' && recoveryStore) {
         // A draft can be reopened many times before a single decision.
         if (!restoredKey || result === 'offered') { return; }
@@ -239,7 +246,16 @@ function createTelemetry(options) {
         if (options.diagnostic) { options.diagnostic('invalid'); }
         return;
       }
+      var reads = recoveryStore && recoveryStore.usageReadFailures();
       includeRecoveryCounts();
+      var uploads = recoveryStore && recoveryStore.uploadCounts();
+      if (uploads) {
+        OUTCOMES.strava.forEach(function(result) {
+          for (var i = 0; i < Math.min(8, uploads[result]); i++) {
+            increment('strava', result);
+          }
+        });
+      }
       increment('save', 'saved');
       exercise(increment, type, metres, seconds);
       increment('elapsed_duration', duration(elapsed), type);
@@ -249,8 +265,15 @@ function createTelemetry(options) {
       }
       increment('gps_gaps', gaps === 0 ? 'none' : gaps === 1 ? 'one' : 'multiple');
       increment('gps_recoveries', recoveries === 0 ? 'none' : recoveries === 1 ? 'one' : 'multiple');
-      Periods.update(periodStore, now(), increment, {type: type, metres: metres, seconds: seconds});
-      if (delivery && delivery.flushWorkout) { delivery.flushWorkout(activityId); }
+      // Persist the new calendar and consume deferred outcomes atomically
+      // with the outbox entry. No checkpoint is lost on a failed queue write.
+      var calendar;
+      var periods = recoveryStore && delivery ? {
+        getUsageCounters: periodStore.getUsageCounters,
+        setUsageCounters: function(next) { calendar = next; return true; }
+      } : periodStore;
+      Periods.update(periods, now(), increment, {type: type, metres: metres, seconds: seconds});
+      if (delivery && delivery.flushWorkout) { delivery.flushWorkout(activityId, calendar, reads); }
     })
   };
 }

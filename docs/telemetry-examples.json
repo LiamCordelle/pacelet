@@ -19,7 +19,7 @@
     "schema": 2,
     "metric": "app_version",
     "bins": {
-      "0.13.0": 1
+      "0.13.1": 1
     }
   },
   {

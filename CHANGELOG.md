@@ -7,6 +7,17 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-27
+
+- Keep the latest recording available for retry after a failed save, protect
+  existing history from read errors and ignore already saved drafts.
+- Respect offline pauses on recovery, isolate different recordings and return
+  to active controls when GPS resumes during a save or discard. Automatic
+  resume now requires GPS lock within five minutes of the checkpoint.
+- Recover queued Strava uploads and reject stale authorization responses.
+- Preserve optional statistics across restarts. Prioritize workout and
+  recovery measurements when a submission fills up.
+
 ## [0.13.0] - 2026-12-26
 
 - View delivery statuses and optionally keep up to 128 local diagnostic events

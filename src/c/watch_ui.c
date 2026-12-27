@@ -279,6 +279,9 @@ static int visible_gps_radius(const WatchView *view) {
   }
   return gps_radius(view->model.gps_accuracy_m);
 }
+static bool storage_error(const PaceletModel *m) {
+  return m->gps_state == GpsStateError && strcmp(m->gps_error, "Check phone storage") == 0;
+}
 static void gps(GContext*c,const WatchView*v) {
   const PaceletModel*m=&v->model;bool ready=m->gps_state==GpsStateLocked,error=m->gps_state==GpsStateError;
   int p=s_ui.effect==FxLock?s_ui.progress:1000;
@@ -298,7 +301,8 @@ static void gps(GContext*c,const WatchView*v) {
     if(check>0)pb_line(c,78,85,78+10*first/350,85+10*first/350,PB_INK,3);
     if(check>350)pb_line(c,88,95,88+17*(check-350)/650,95-22*(check-350)/650,PB_INK,3);
   }
-  const char*title=error?"GPS unavailable":ready?(m->activity_type==ActivityTypeWalking?"Ready to walk":m->activity_type==ActivityTypeCycling?"Ready to ride":"Ready to run"):"Finding GPS";
+  const char*title=error?(storage_error(m)?
+    "Cannot start":"GPS unavailable"):ready?(m->activity_type==ActivityTypeWalking?"Ready to walk":m->activity_type==ActivityTypeCycling?"Ready to ride":"Ready to run"):"Finding GPS";
   pb_text(c,title,FONT_KEY_GOTHIC_24_BOLD,8,148,164,33,error?PB_RED:PB_INK,GTextAlignmentCenter);
   char detail[40];if(m->gps_accuracy_m>=0)snprintf(detail,sizeof(detail),"%ld m / need 25 m",(long)m->gps_accuracy_m);else snprintf(detail,sizeof(detail),"Waiting for phone fix");
   pb_text(c,error?(m->gps_error[0]?m->gps_error:"Check phone location"):detail,FONT_KEY_GOTHIC_18,8,183,164,27,PB_MUTED,GTextAlignmentCenter);
@@ -592,7 +596,7 @@ static void draw_header(Layer*layer,GContext*c) {
   const WatchView*v=&s_ui.view;const PaceletModel*m=&v->model;pb_dy=0;pb_fill(c,0,0,180,22,PB_PAPER,0);
   const char*mode=v->scene==ScenePicker?"PACELET":v->scene==SceneHistory||v->scene==SceneDetail?"HIST":pacelet_activity_short_label(m->activity_type);
   char clock[12],status[16];struct tm*tm=localtime(&v->now);strftime(clock,sizeof(clock),clock_is_24h_style()?"%H:%M":"%I:%M",tm);
-  snprintf(status,sizeof(status),"%s",m->low_battery?"LOW BAT":!m->phone_connected?"OFFLINE":m->activity_state==ActivityStatePaused?"PAUSED":m->activity_state==ActivityStateFinished?(m->pending_command?"SAVING":(v->scene==SceneUpload||v->scene==SceneUploaded)?"STRAVA":"SAVED"):v->scene==SceneLaps?"LAPS":v->scene==SceneZones?"ZONES":v->scene==SceneHeart?"TRACE":v->scene==SceneRoute?"ROUTE":v->scene==SceneGps?(m->gps_state==GpsStateLocked?"READY":m->gps_state==GpsStateError?"GPS ERR":"GPS"):v->scene==SceneRecovery?"RECOVER":"");
+  snprintf(status,sizeof(status),"%s",m->low_battery?"LOW BAT":!m->phone_connected?"OFFLINE":m->activity_state==ActivityStatePaused?"PAUSED":m->activity_state==ActivityStateFinished?(m->pending_command?"SAVING":(v->scene==SceneUpload||v->scene==SceneUploaded)?"STRAVA":"SAVED"):v->scene==SceneLaps?"LAPS":v->scene==SceneZones?"ZONES":v->scene==SceneHeart?"TRACE":v->scene==SceneRoute?"ROUTE":v->scene==SceneGps?(m->gps_state==GpsStateLocked?"READY":m->gps_state==GpsStateError?(storage_error(m)?"ERROR":"GPS ERR"):"GPS"):v->scene==SceneRecovery?"RECOVER":"");
   if(m->overlay==OverlayFinish)snprintf(status,sizeof(status),"FINISH?");
   if(m->overlay==OverlayDiscard)snprintf(status,sizeof(status),"DELETE?");
   if(m->overlay==OverlaySplit)snprintf(status,sizeof(status),"SPLIT");

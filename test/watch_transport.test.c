@@ -5,7 +5,7 @@
 time_t test_time(time_t *out){if(out)*out=1800000000;return 1800000000;}
 static DictionaryIterator outbox;
 static int busy, states, sends, pulses, resumes;
-void activity_controller_request_recovery_resume(void){resumes++;}
+void activity_controller_request_recovery_resume(bool automatic){assert(automatic);resumes++;}
 static uint8_t persisted[6][256];static int sizes[6];
 static Tuple *put(DictionaryIterator *d,uint32_t key){int i=d->count++;assert(i<40);d->tuples[i]=(Tuple){key,4,&d->values[i]};return &d->tuples[i];}
 Tuple *dict_find(DictionaryIterator *d,uint32_t key){for(int i=0;i<d->count;i++)if(d->tuples[i].key==key)return &d->tuples[i];return NULL;}
@@ -134,7 +134,10 @@ int main(void){
  dict_write_int32(&reply,MESSAGE_KEY_AUTO_RESUME,1);
  dict_write_cstring(&reply,MESSAGE_KEY_ACTIVITY_ID,"track");
  g_pacelet.activity_state=ActivityStateActive;
+ g_pacelet.pause_windows_size=12;g_pacelet.zone_s[1]=70;g_pacelet.recent_splits[0]=301;
  inbox_received_callback(&reply,NULL);assert(!resumes);
+ assert(!g_pacelet.pause_windows_size && !g_pacelet.zone_s[1] && !g_pacelet.recent_splits[0]);
+ assert(!strcmp(g_pacelet.activity_id,"track"));
  g_pacelet.activity_state=ActivityStatePaused;
  inbox_received_callback(&reply,NULL);assert(!resumes);
  g_pacelet.activity_state=ActivityStateActive;

@@ -10,7 +10,7 @@ function createDelivery(options) {
 }
 
 function createBatchDelivery(options) {
-  return createQueue(options, require('./telemetry_batch').createBatch());
+  return createQueue(options, require('./telemetry_batch').createBatch(!!options && !!options.submissionStore));
 }
 
 function createQueue(options, batch) {
@@ -168,7 +168,7 @@ function createQueue(options, batch) {
     }
   }
 
-  function flush(workout, key) {
+  function flush(workout, key, nextCalendar, reads) {
     if (!permitted()) {
       if (suspended) { diagnostic('suspended'); }
       return;
@@ -177,7 +177,7 @@ function createQueue(options, batch) {
     if (outbox) {
       if (!workout) { return; }
       if (!body) { diagnostic('rejected'); return; }
-      var recorded = outbox.record(key, body);
+      var recorded = outbox.record(key, body, nextCalendar, reads);
       if (!recorded) { diagnostic('unqueued'); return; }
       diagnostic('queued');
       body = recorded.body;
@@ -211,7 +211,7 @@ function createQueue(options, batch) {
       },
       discardWorkout: function() { batch.reset(); },
       retry: retry,
-      flushWorkout: function(key) { flush(true, key); },
+      flushWorkout: function(key, nextCalendar, reads) { flush(true, key, nextCalendar, reads); },
       flushUsage: function() { flush(false); }
     };
   }

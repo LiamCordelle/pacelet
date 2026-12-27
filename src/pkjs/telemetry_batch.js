@@ -5,7 +5,9 @@ var MAX_ROWS = 48;
 var MAX_BYTES = 8192;
 var MAX_COUNT = 64;
 
-function createBatch() {
+// Only locally generated live batches may shed low-priority app usage.
+// Stored retries, history and the preview validator remain strict.
+function createBatch(prioritizeWorkout) {
   var rows, invalid, started, units;
   function reset() {
     rows = [];
@@ -17,7 +19,7 @@ function createBatch() {
 
   function increment(metric, bin, sport) {
     if (invalid) { return; }
-    if (++units > 128) { invalid = true; return; }
+    if (++units > 128 && !prioritizeWorkout) { invalid = true; return; }
     var scoped = sport !== undefined;
     if (typeof metric !== 'string' || !/^[a-z_]+$/.test(metric) ||
         (scoped && ['walking', 'running', 'cycling'].indexOf(sport) === -1)) {
@@ -33,12 +35,15 @@ function createBatch() {
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];
       if (row.metric === metric && row.bin === bin && row.activity === sport) {
-        if (row.count === MAX_COUNT) { invalid = true; return; }
+        if (row.count === MAX_COUNT) {
+          if (!prioritizeWorkout) { invalid = true; }
+          return;
+        }
         row.count++;
         return;
       }
     }
-    if (rows.length === MAX_ROWS) { invalid = true; return; }
+    if (rows.length === (prioritizeWorkout ? 96 : MAX_ROWS)) { invalid = true; return; }
     var next = {metric: metric, bin: bin, count: 1};
     if (scoped) { next.activity = sport; }
     rows.push(next);
@@ -89,6 +94,27 @@ function createBatch() {
         if (item.activity !== sport || item.count !== 1 || seen[item.metric]) { return null; }
         seen[item.metric] = true;
       }
+    }
+    if (prioritizeWorkout && workout) {
+      // Keep exercise, recovery, completed periods and upload results ahead
+      // of optional UI detail. Do not create another network request.
+      var optional = ['route_view', 'laps_view', 'feature', 'connection', 'tcx',
+        'gps_lock', 'gps', 'motion', 'platform', 'strava_auto', 'strava_enabled',
+        'strava_configured', 'app_version'];
+      var budget = 128;
+      counters.sort(function(a, b) {
+        function rank(row) {
+          var index = optional.indexOf(row.metric);
+          if (index >= 0) { return index + 2; }
+          return row.metric === 'save' && row.bin === 'failed' ? 1 : 0;
+        }
+        return rank(a) - rank(b);
+      });
+      counters = counters.slice(0, MAX_ROWS).filter(function(row) {
+        row.count = Math.min(row.count, budget);
+        budget -= row.count;
+        return row.count > 0;
+      });
     }
     // Keep the order independent of feature use and button press sequence.
     counters.sort(function(a, b) {

@@ -29,9 +29,9 @@ function fixture(){
         return {abort(){}};
       }
     });
-    const usage=createTelemetry({store,periodStore:store,delivery,nowMs});
+    const usage=createTelemetry({store,periodStore:store,recoveryStore:store,delivery,nowMs});
     function save(key){
-      usage.start();
+      usage.start(key);
       usage.finish(true,'running',5000,1425,1425,0,0,0,key);
     }
     function tick(delay=0){
@@ -43,7 +43,7 @@ function fixture(){
     }
     return {usage,save,sent,tick,tasks};
   }
-  return {store,launch,advance:ms=>{clock+=ms;},fill:()=>{full=true;}};
+  return {store,storage,launch,advance:ms=>{clock+=ms;},fill:()=>{full=true;}};
 }
 
 test('ten recent saves at most, one oldest retry after restart and no workout keys on the wire',()=>{
@@ -174,4 +174,67 @@ test('history stays private if queue storage fails',()=>{
   assert.equal(phone.usage.shareHistory(),false);
   assert.equal(f.store.historyUsed(),false);
   assert.equal(phone.tasks.size,0);
+});
+
+test('period and upload counts survive idle launches, overflow and withdrawal',()=>{
+  const f=fixture();
+  let u=f.launch().usage;
+  for (const sport of ['running','cycling','walking']) {
+    u.start(sport);
+    u.finish(true,sport,5000,1500,1510,1,0,0,sport);
+  }
+  u.outcome('strava','uploaded');
+  f.advance(week*5);
+  f.launch().usage.ready();
+  u=f.launch().usage;
+  u.ready();
+  u.settings(1,true,true,true,'android');
+  u.acquisition('start');
+  u.acquisition('locked');
+  u.start('busy');
+  u.feature('history');
+  u.feature('route');
+  u.outcome('tcx','prepared');
+  for(let i=0;i<80;i++)u.signals(1023);
+  f.store.recordRecovery('busy','resumed');
+  u.finish(true,'running',5000,1500,1510,1,0,0,'busy');
+  const report=JSON.parse(f.store.getSubmissions()[0].body);
+  assert.ok(validBatch(report));
+  for(const metric of ['activities_per_day','weekly_activities','monthly_activities',
+    'pace','strava','recovery','gps_gaps','distance']) {
+    assert.ok(report.counters.some(r=>r.metric===metric),metric);
+  }
+  assert.equal(report.counters.filter(r=>r.metric==='weekly_km').length,3);
+  assert.equal(f.store.uploadCounts(),undefined);
+  u.outcome('strava','uploaded');
+  f.store.setUsageChoice(1);
+  f.store.setUsageChoice(2);
+  assert.equal(f.store.uploadCounts(),undefined);
+});
+
+test('failed outbox commit does not consume a period or an upload result',()=>{
+  const f=fixture(), phone=f.launch();
+  phone.save('first');
+  phone.usage.outcome('strava','uploaded');
+  f.advance(week*5);
+  f.fill();
+  phone.save('failed');
+  assert.equal(f.store.getUsageCounters().lifetime,1);
+  assert.equal(f.store.uploadCounts().uploaded,1);
+});
+
+test('a read failure while gathering deferred counters aborts the outbox commit',()=>{
+  const f=fixture(), phone=f.launch();
+  phone.save('first');
+  phone.usage.outcome('strava','uploaded');
+  const previous=f.store.getSubmissions();
+  const read=f.storage.getItem, counts=f.store.uploadCounts;
+  f.store.uploadCounts=()=>{
+    f.storage.getItem=()=>{throw Error('unavailable');};
+    try { return counts(); } finally { f.storage.getItem=read; }
+  };
+  phone.save('second');
+  assert.deepEqual(f.store.getSubmissions(),previous);
+  assert.equal(f.store.getUsageCounters().lifetime,1);
+  assert.equal(counts().uploaded,1);
 });

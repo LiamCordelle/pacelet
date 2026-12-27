@@ -93,7 +93,7 @@ function clampInt(value, minValue, maxValue, fallback) {
 
 function isConfigured(settings) {
   settings = copyDefaults(settings);
-  return settings.stravaEnabled &&
+  return settings.stravaEnabled && !settings.stravaAuthorizationCode &&
       !!settings.stravaClientId &&
       !!settings.stravaClientSecret &&
       (!!settings.stravaRefreshToken || !!settings.stravaAccessToken);

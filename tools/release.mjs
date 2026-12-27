@@ -143,16 +143,20 @@ async function release() {
   check(await live(api)===logging,'Logging settings changed');
   console.log('Worker version deployed and verified.');
   clean();
-  step='pushing main';
-  git('push','origin',head+':refs/heads/main');
+  step='pushing and verifying main and the annotated release tag';
+  git('tag','-a',tag,head,'-m','Pacelet '+version);
+  const tagRef='refs/tags/'+tag;
+  git('push','--atomic','origin',head+':refs/heads/main',tagRef);
+  const refs=git('ls-remote','origin','refs/heads/main',tagRef,tagRef+'^{}').split('\n');
+  check(refs.includes(head+'\trefs/heads/main') &&
+    refs.includes(git('rev-parse',tagRef)+'\t'+tagRef) &&
+    refs.includes(head+'\t'+tagRef+'^{}'),'Remote release refs do not match');
+  clean();
   verifyPackage();
   step='publishing store package (check the dashboard before retrying)';
   run('pebble',['publish','--non-interactive','--is-published','--pbw',pbw,
     '--api-base','https://appstore-api.repebble.com','--version',version,
     '--release-notes',read(notes).trim()],{stdio:'inherit'});
-  step='tagging published commit';
-  git('tag','-a',tag,head,'-m','Pacelet '+version);
-  git('push','origin','refs/tags/'+tag);
   console.log('Published',tag,head);
 }
 release().catch(error=>{
