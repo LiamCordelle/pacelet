@@ -7,13 +7,13 @@ import {bundle,checkLayout,scan,seal} from './build.mjs';
 const devId='6038A669-EDA3-429E-BF33-0398BCCC0659';
 const storeId='4481EF3F-FB7F-4EE1-85C4-5B3E1DBA08B2';
 
-export function compilePackage(temp,config,dev,copy='',simulation=false,device=false,settingsOnly=false,stage=null) {
-  if(stage && (!settingsOnly || stage.kind!==(dev?'dev':'store') ||
+export function compilePackage(temp,config,dev,copy='',simulation=false,device=false,releaseProfile=false,stage=null) {
+  if(stage && (!releaseProfile || stage.kind!==(dev?'dev':'store') ||
       config?.host!==stage.host || !/^[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(stage.host) ||
       stage.host==='example-stats.fixture.workers.dev')) throw Error('Invalid staged target');
-  if(settingsOnly && (simulation || device || !config)) throw Error("Expected settings-only build");
+  if(releaseProfile && (simulation || device || !config)) throw Error("Expected release profile build");
   if(device && !(simulation && dev)) throw Error('Device endpoint requires the Dev simulator');
-  const sender=(dev || settingsOnly) && !!config;
+  const sender=(dev || releaseProfile) && !!config;
   if (sender) {
     const version=JSON.parse(readFileSync('../package.json')).version;
     const bins=JSON.parse(readFileSync('../src/pkjs/telemetry_bins.json'));
@@ -21,21 +21,21 @@ export function compilePackage(temp,config,dev,copy='',simulation=false,device=f
       throw Error('Add this version to validation.js and regenerate telemetry bins before packaging');
     }
   }
-  if (settingsOnly && !stage && config.host!=='example-stats.fixture.workers.dev') {
+  if (releaseProfile && !stage && config.host!=='example-stats.fixture.workers.dev') {
     throw Error('Use the dedicated staging path for a real destination');
   }
-  const profile=settingsOnly?'release':device;
+  const profile=releaseProfile?'release':device;
   const envelope=sender && seal(config,profile);
   const generated=sender && bundle(envelope,profile);
   const name=dev?'Pacelet Dev':'Pacelet';
   const uuid=dev?devId:storeId;
   const dir=resolve(temp,dev?'pacelet-dev'+copy:'pacelet');
-  if (dev || settingsOnly) {
+  if (dev || releaseProfile) {
     // Use the exact watch, privacy page and consent version reviewed in 5B.
     if(simulation) execFileSync('python3',['-B','../tools/prepare_simulation.py',dir]);
     else execFileSync('python3',['-B','-c',
-      'import sys; from pathlib import Path; sys.path.insert(0,"../tools"); from preview_consent import prepare; prepare(Path(sys.argv[1]), settings_only=sys.argv[2]=="true", store=sys.argv[3]=="true")',
-      dir,String(settingsOnly),String(!dev)]);
+      'import sys; from pathlib import Path; sys.path.insert(0,"../tools"); from preview_consent import prepare; prepare(Path(sys.argv[1]), release_profile=sys.argv[2]=="true", store=sys.argv[3]=="true")',
+      dir,String(releaseProfile),String(!dev)]);
   } else {
     mkdirSync(dir);
     for (const path of ['resources','src','wscript','package.json']) {
@@ -65,7 +65,7 @@ export function compilePackage(temp,config,dev,copy='',simulation=false,device=f
   const bytes=readFileSync(dest);
   if(config) scan(bytes,config);
   const js=execFileSync('unzip',['-p',dest,'pebble-js-app.js'],{encoding:'utf8'});
-  if (js.includes('Privacy policy and what we send')!==(dev || settingsOnly) ||
+  if (js.includes('Privacy policy and what we send')!==(dev || releaseProfile) ||
       (sender && !generated.parts.every(part=>js.includes(part))) ||
       (!sender && /X-Pacelet-Release|pacelet-v3|secretbox/.test(js))) {
     throw Error('Unexpected telemetry module in '+name);

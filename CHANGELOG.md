@@ -7,6 +7,15 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.14.0] - 2027-01-01
+
+- Keep running pace visible for up to four seconds when a short GPS update
+  shows no movement but the recent track still shows progress. Recording,
+  start accuracy and saved distances are unchanged.
+- Ask once after a successful save about optional usage statistics. Yes covers
+  future activities only. Keep existing choices and leave recent activity
+  sharing as a separate option in phone settings.
+
 ## [0.13.1] - 2026-12-27
 
 - Keep the latest recording available for retry after a failed save, protect

@@ -222,13 +222,6 @@ int main(void){
  strcpy(g_pacelet.finished_activity_id,"saved");
  g_pacelet.pending_command=MESSAGE_KEY_FINISH_ACTIVITY;
  activity_controller_handle_phone_activity_state(PhoneActivityStateNone);
- if(PACELET_SETTINGS_ONLY){
-   assert(!g_pacelet.waiting_for_invitation && !s_invitation_timer && g_pacelet.overlay==OverlayNone);
-   activity_controller_handle_down();
-   assert(g_pacelet.activity_state==ActivityStateChoose && g_pacelet.usage_choice==UsageUnasked);
-   puts("ok - settings-only saves skip the invitation and leave consent undecided");
-   return 0;
- }
  assert(g_pacelet.waiting_for_invitation && g_pacelet.overlay==OverlayNone);
  exits=0;activity_controller_handle_up();activity_controller_handle_back();
  assert(g_pacelet.usage_choice==UsageUnasked && exits==0);
@@ -247,6 +240,9 @@ int main(void){
  activity_controller_handle_up();
  assert(g_pacelet.usage_choice==UsageAccepted && g_pacelet.activity_state==ActivityStateFinished);
  assert(g_pacelet.overlay==OverlayNone && !g_pacelet.waiting_for_invitation);
+ g_pacelet.pending_command=MESSAGE_KEY_FINISH_ACTIVITY;
+ activity_controller_handle_phone_activity_state(PhoneActivityStateNone);
+ assert(!s_invitation_timer && g_pacelet.overlay==OverlayNone);
  activity_controller_handle_select();assert(g_pacelet.activity_state==ActivityStateHistoryList);
  pacelet_set_state(ActivityStateFinished);
  activity_controller_handle_down();
@@ -276,6 +272,18 @@ int main(void){
  activity_controller_finish_invitation();
  assert(!s_invitation_timer && !g_pacelet.waiting_for_invitation && g_pacelet.overlay==OverlayNone);
  puts("ok - automatic invitation returns to recap and respects an existing choice");
+ pacelet_model_init();pacelet_set_state(ActivityStateFinished);
+ g_pacelet.pending_command=MESSAGE_KEY_FINISH_ACTIVITY;
+ activity_controller_handle_phone_activity_state(PhoneActivityStateNone);
+ assert(!s_invitation_timer && !g_pacelet.waiting_for_invitation && g_pacelet.usage_choice==UsageUnasked);
+ strcpy(g_pacelet.finished_activity_id,"saved");
+ g_pacelet.pending_command=MESSAGE_KEY_FINISH_ACTIVITY;
+ activity_controller_handle_phone_activity_state(PhoneActivityStateNone);
+ assert(s_invitation_timer);
+ timer.callback(timer.data);
+ exits=0;activity_controller_handle_back();
+ assert(g_pacelet.usage_choice==UsageDeclined && exits==0 && g_pacelet.overlay==OverlayNone);
+ puts("ok - a missing saved ID skips the question and Back declines without exiting");
  pacelet_model_init();g_pacelet.phone_connected=true;
  g_pacelet.activity_state=ActivityStateGps;last_command=0;
  activity_controller_handle_back();assert(!last_command);

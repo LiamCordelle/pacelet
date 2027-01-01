@@ -1111,7 +1111,7 @@ void activity_controller_handle_phone_activity_state(
 
   if (g_pacelet.pending_command == MESSAGE_KEY_FINISH_ACTIVITY ||
       g_pacelet.activity_state == ActivityStateFinished) {
-    bool invite = !PACELET_SETTINGS_ONLY && saving_on_phone() && g_pacelet.finished_activity_id[0] &&
+    bool invite = saving_on_phone() && g_pacelet.finished_activity_id[0] &&
         g_pacelet.usage_choice == UsageUnasked;
     pacelet_set_state(ActivityStateFinished);
     g_pacelet.finished_elapsed_s =

@@ -1,9 +1,5 @@
 #pragma once
 
-#ifndef PACELET_SETTINGS_ONLY
-#define PACELET_SETTINGS_ONLY 0
-#endif
-
 #include <pebble.h>
 
 #define PACELET_GPS_LOCK_ACCURACY_M 25

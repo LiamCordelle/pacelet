@@ -56,9 +56,10 @@
   The Worker accepts both store versions within the original collection window.
   Before the physical test, the live daily activity tables contained no
   current or imported workout counts.
-- **7F and 8.** Observe for one to two weeks before considering the watch
-  invitation. Retain scope 4 for unchanged sharing terms. Ask only people
-  without a decision.
+- **Phase 8 · Pacelet 0.14.0.** The [watch invitation](telemetry-review/README.md)
+  follows a confirmed save for people without a decision. Scope 4 preserves
+  previous choices. A new run arrived from the 0.13.1 store build. The existing
+  collection deadline remains 7 January 2027 at 07:07:13 UTC.
 
 ## What we want to learn
 

@@ -22,7 +22,7 @@
   "laps_view/": ["under_5s","5_15s","15s_plus"],
   "route_view/": ["under_5s","5_15s","15s_plus"],
   "connection/": ["reconnected"],
-  "app_version/": ["0.9.1","0.10.0","0.11.0","0.12.0","0.13.0","0.13.1"],
+  "app_version/": ["0.9.1","0.10.0","0.11.0","0.12.0","0.13.0","0.13.1","0.14.0"],
   "platform/": ["ios","android"],
   "motion/": ["full","key_moments","off"],
   "strava_enabled/": ["yes","no"],

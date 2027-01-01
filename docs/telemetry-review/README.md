@@ -1,10 +1,9 @@
-# Settings-only soft launch · Phase 7C
+# Watch invitation · Pacelet 0.14.0
 
-Review the [notice](PRIVACY.md), [store text](../../store-assets/release-notes-0.11.0.txt) and [provider and retention review](notice-review.md). Sharing starts off. The watch skips the invitation. The [phone settings](settings-only-phone.png) and [expanded policy](settings-only-phone-policy.png) show how to opt in, withdraw and contact the developer. The watch screens below belong to the earlier invitation prototype.
-
-## Optional sharing · Phase 5A review
-
-These screens illustrate the proposed wording. The temporary Pacelet Dev build has no sender. The [current policy](../../PRIVACY.md) still applies to ordinary builds.
+Sharing starts off. Pacelet keeps existing decisions and asks everyone
+else after their first confirmed save. The [notice](PRIVACY.md) is available
+offline in phone settings. See the [provider and retention review](notice-review.md)
+for the existing service. The preview uses Pacelet Dev without a sender.
 
 ## After saving
 

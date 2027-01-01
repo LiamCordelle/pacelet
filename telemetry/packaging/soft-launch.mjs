@@ -36,26 +36,39 @@ try {
         assert.ok(policy.includes(phrase),phrase);
       }
       assert.ok(html.includes('Contact Developer') && html.includes('GitHub Issues are public.'));
-      assert.ok(!/watch invitation|Ask me on my watch|choose More on the watch/i.test(html));
-      assert.equal(html.includes('Off (default)'),choice===0);
-      session.send({SHARING_CHOICE:2});
-      assert.equal(session.messages.at(-1).SHARING_CHOICE,choice);
+      assert.equal(html.includes('Ask me on my watch'),choice===0);
       session.save(0);
       session.tick();
       assert.equal(session.calls.length,0);
-      session.configure(2);
+      session.send({SHARING_CHOICE:2});
+      assert.equal(session.messages.at(-1).SHARING_CHOICE,choice===1?1:2);
+      session.tick();
+      assert.equal(session.calls.length,0);
+      if(choice===1) session.configure(2);
       session.tick();
       assert.equal(session.calls.length,0);
       assert.equal(JSON.parse(session.storage.get(key)).scope,4);
       const next=start(session.storage);
       assert.equal(next.messages[0].SHARING_CHOICE,2);
+      next.send({SHARING_CHOICE:1});
+      assert.equal(next.messages.at(-1).SHARING_CHOICE,2);
       next.withdraw();
+      next.send({SHARING_CHOICE:2});
+      assert.equal(next.messages.at(-1).SHARING_CHOICE,1);
       const off=start(next.storage);
       assert.equal(off.messages[0].SHARING_CHOICE,1);
       off.save(1);
       off.tick();
       assert.equal(off.calls.length,0);
     }
+    const declined=start();
+    declined.save(0);
+    declined.send({SHARING_CHOICE:1});
+    const restarted=start(declined.storage);
+    assert.equal(restarted.messages[0].SHARING_CHOICE,1);
+    restarted.save(1);
+    restarted.tick();
+    assert.equal(restarted.calls.length,0);
     console.log('Off by default, old preview ignored, explicit choices survive restart.');
     await withLocalWorker(config,async(mf,db)=>{
       const session=start();
@@ -116,7 +129,11 @@ try {
     });
     function launch(){
       const session=start();
-      session.configure(2);
+      session.save(0);
+      session.send({SHARING_CHOICE:2});
+      assert.equal(session.messages.at(-1).SHARING_CHOICE,2);
+      session.tick();
+      assert.equal(session.calls.length,0);
       session.send({REQUEST_HISTORY:1});
       session.save(1,100);
       assert.ok(session.tick());

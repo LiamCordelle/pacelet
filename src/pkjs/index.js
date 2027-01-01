@@ -577,7 +577,7 @@ function handleConfigPayload(payload) {
     return;
   }
   var choice = sharing ? payload.sharingChoice : payload.usageChoice;
-  var includeHistory = sharing && usageScope.settingsOnly && choice === 3 && !store.historyUsed();
+  var includeHistory = sharing && usageScope.releaseProfile && choice === 3 && !store.historyUsed();
   if (includeHistory) { choice = 2; }
   if (choice === 1 || choice === 2) {
     if (choice === 1 || store.getUsageChoice() !== 2) { usage.reset(); }
@@ -616,8 +616,7 @@ function handleAppMessage(payload) {
     // Watch invitations can answer only an open question. A delayed retry
     // must never override an explicit preference on the phone.
     var reply = {};
-    reply[choiceKey] = usageScope.settingsOnly && payload[choiceKey] === 2 ? store.getUsageChoice() :
-      store.answerUsageInvitation(payload[choiceKey]);
+    reply[choiceKey] = store.answerUsageInvitation(payload[choiceKey]);
     sendMessage(reply);
   }
   if (payload[signalKey]) { usage.signals(payload[signalKey]); }

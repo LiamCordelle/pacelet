@@ -1,10 +1,12 @@
 # Pacelet privacy policy
 
-Notice updated 26 December 2026 · Applies to Pacelet 0.13.0 and later.
+Notice updated 1 January 2027 · Applies to Pacelet 0.14.0 and later.
 
 **Sharing is off by default.** I’m Liam Cordelle, the developer and data controller for Pacelet’s optional statistics. I use them to improve Pacelet by understanding which workouts and features people use and where recording or uploads fail. I rely on your consent to store and send these statistics. I don’t use them to assess your health, identify you or target advertising.
 
 ## Your choice
+
+If you haven’t chosen yet, Pacelet asks once after you save a workout on your watch. Select More for details. Yes shares statistics from future activities only. The workout you just saved and earlier workouts stay private unless you separately choose to include recent activities on your phone. No or Back on the question keeps sharing off.
 
 In the Pebble phone app, open Pacelet settings and find **Privacy & usage statistics**. To start sharing, choose an On option and tap Save Settings. You can record workouts, export files and use Strava either way. Existing choices cover future activities only. Earlier preview counts stay private.
 

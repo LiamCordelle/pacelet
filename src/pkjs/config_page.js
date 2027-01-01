@@ -326,15 +326,16 @@ function buildConfigHtml(settings, activities, notice, usageChoice, historyUsed,
     '<select id="usageChoice">',
     usageChoice === 0 ? '<option value="0" selected disabled>Off · Ask me on my watch</option>' : '',
     '<option value="1"' + (usageChoice === 1 ? ' selected' : '') + '>Off</option>',
-    require('./usage_scope').settingsOnly && !historyUsed ?
+    require('./usage_scope').releaseProfile && !historyUsed ?
       '<option value="3">On including recent activities</option>' : '',
     '<option value="2"' + (usageChoice === 2 ? ' selected' : '') +
-      (require('./usage_scope').settingsOnly ? '>On for future activities</option>' : '>On</option>'),
+      (require('./usage_scope').releaseProfile ? '>On for future activities</option>' : '>On</option>'),
     '</select>',
-    require('./usage_scope').settingsOnly ? (historyUsed ?
+    require('./usage_scope').releaseProfile ? (historyUsed ?
       '<p>You chose to include recent activities once. That option now shows as “On for future activities” while sharing is on. Your history won’t be imported again.</p>' :
       '<p>Including recent activities sends rounded statistics from up to 10 saved workouts on this phone once, as soon as you save settings. Both On options share future activities.</p>') : '',
-    '<p>Choose Off to skip the watch invitation. Tap Save Settings below to apply changes.</p>',
+    usageChoice === 0 ? '<p>Choose Off to skip the watch invitation. Tap Save Settings below to apply changes.</p>' :
+      '<p>Tap Save Settings below to apply changes.</p>',
     '<p class="notice">Local preview only. No statistics are sent. Choosing Off clears the usage counters.</p>',
     '<details><summary>Privacy policy and what we count</summary>',
     require('./privacy.json').html,

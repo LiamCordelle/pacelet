@@ -44,15 +44,23 @@ async function closed(api,provisioned){
 }
 
 // Exercise the actual extracted app with intercepted XHR, never an external workout.
-function verifyPackage(js,c){
+function verifyPackage(js,c,archived=false){
   const phone=exercise(js,'session');
   const html=phone.open();
-  check(html.includes('anonymous totals indefinitely') && html.includes('Off (default)'));
-  phone.send({SHARING_CHOICE:2});
+  // Previously staged, checksum-verified soft-launch archives have no invitation.
+  const legacy=archived && html.includes('Off (default)');
+  check(html.includes('anonymous totals indefinitely') && (legacy || html.includes('Ask me on my watch')));
+  if(legacy) phone.send({SHARING_CHOICE:2});
   phone.save(0);
   phone.tick();
   check(phone.calls.length===0);
-  phone.configure(2);
+  if(legacy) phone.configure(2);
+  else {
+    phone.send({SHARING_CHOICE:2});
+    check(phone.messages.at(-1).SHARING_CHOICE===2);
+    phone.tick();
+    check(phone.calls.length===0);
+  }
   phone.save(1,100);
   check(phone.tick() && phone.calls.length===1);
   const nonce=c.cohort+'.12345678.'+'0'.repeat(32)+'.'+'1'.repeat(64);
@@ -128,7 +136,7 @@ async function main(){
   const hashes=JSON.parse(read('checksums.json'));
   for(const [kind,file] of Object.entries(names)){
     check(hash(read(file))===hashes[file]);
-    verifyPackage(execFileSync('unzip',['-p',dir+'/'+file,'pebble-js-app.js'],{encoding:'utf8',stdio:'pipe'}),clients[kind]);
+    verifyPackage(execFileSync('unzip',['-p',dir+'/'+file,'pebble-js-app.js'],{encoding:'utf8',stdio:'pipe'}),clients[kind],true);
   }
   if(update || action==='build-store'){
     step='building the final store archive';

@@ -17,7 +17,11 @@ offline in Pacelet settings under **Privacy & usage statistics**. Sharing is
 off by default. Choose **On for future activities** to share rounded workout
 and usage statistics via Cloudflare after future saves. **On including recent
 activities** also sends rounded exercise statistics once for up to ten workouts
-saved on the phone when you tap Save Settings. There is no watch prompt.
+saved on the phone when you tap Save Settings.
+
+Pacelet asks once after a successful save if you haven’t chosen
+yet. Yes covers future activities only. More explains what gets sent. No or
+Back on the question keeps sharing off. Earlier choices carry over.
 Choose Off and save to clear pending statistics and stop sharing.
 
 **No heart rate or location data enters the statistics.** Cloudflare processes

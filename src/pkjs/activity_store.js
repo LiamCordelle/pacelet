@@ -112,7 +112,8 @@ function createActivityStore(options) {
       var raw = storage.getItem(USAGE_KEY);
       var previous = raw == null ? null : JSON.parse(raw);
       if (!withdrawn && (raw == null || raw === '2' ||
-          (sharing && previous && previous.scope === 2 && previous.choice === 2))) {
+          (sharing && previous && previous.choice === 2 &&
+            (previous.scope === 2 || (scope === 4 && previous.scope === 3))))) {
         setUsageChoice(choice);
       }
     } catch (e) {

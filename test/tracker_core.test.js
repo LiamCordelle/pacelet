@@ -623,3 +623,46 @@ run('breadcrumb previews keep segment breaks, endpoints and antimeridian scale',
   }).length, 2);
   assert.deepStrictEqual(projectRoute([]), [1]);
 });
+
+run('running holds pace through brief snapped fixes without extending the stop deadline', function() {
+  var clock = 100000;
+  var tracker = TrackerCore.createTrackerCore({nowMs: function() { return clock; }});
+  function point(m) { return pointAtMetersEast(START, m, clock, 12); }
+  tracker.startActivity(point(0), 1);
+  clock += 5000;
+  tracker.recordPosition(point(14));
+  var moving = tracker.getMetrics();
+  assert.ok(moving.currentPaceSPerKm > 0);
+  // Movement passes the five-metre sampling gate but falls inside the
+  // six-metre jitter filter, so successive positions have zero distance.
+  [1000, 2000, 3999].forEach(function(offset) {
+    clock = 105000 + offset;
+    assert.ok(tracker.recordPosition(point(19.5)));
+    var metrics = tracker.getMetrics();
+    assert.strictEqual(metrics.currentSpeedCentiMps, 0);
+    assert.strictEqual(metrics.distanceM, moving.distanceM);
+    assert.strictEqual(metrics.currentPaceSPerKm, moving.currentPaceSPerKm);
+  });
+  clock++;
+  assert.strictEqual(tracker.getMetrics().currentPaceSPerKm, 0);
+  clock += 2000;
+  tracker.recordPosition(point(28));
+  assert.ok(tracker.getMetrics().currentPaceSPerKm > 0);
+  tracker.pauseActivity();
+  assert.strictEqual(tracker.getMetrics().currentPaceSPerKm, 0);
+  clock += 1000;
+  tracker.resumeActivity(point(28));
+  assert.strictEqual(tracker.getMetrics().currentPaceSPerKm, 0);
+});
+
+run('a stationary running window overrides the brief pace hold', function() {
+  var clock = 100000;
+  var tracker = TrackerCore.createTrackerCore({nowMs:function(){return clock;}});
+  tracker.startActivity(pointAtMetersEast(START, 0, clock), 1);
+  clock += 5000;
+  tracker.recordPosition(pointAtMetersEast(START, 14, clock));
+  assert.ok(tracker.getMetrics().currentPaceSPerKm);
+  clock += 3000;
+  tracker.recordPosition(pointAtMetersEast(START, 0, clock));
+  assert.strictEqual(tracker.getMetrics().currentPaceSPerKm,0);
+});

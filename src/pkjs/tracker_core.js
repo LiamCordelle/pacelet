@@ -8,6 +8,7 @@ var MAX_WALKING_SPEED_MPS = 3.5;
 var MAX_RUNNING_SPEED_MPS = 8;
 var MAX_CYCLING_SPEED_MPS = 25;
 var SPEED_WINDOW_MS = 10000;
+var RUN_PACE_GRACE_MS = 4000;
 var MAX_FIX_AGE_MS = 15000;
 var GPS_GAP_MS = 20000;
 var RECOVERY_ACCURACY_M = 35;
@@ -112,6 +113,7 @@ function rawPoint(point) {
 function resetGpsSegment(activity) {
   activity.lastPoint = null;
   activity.speedWindow = [];
+  activity.lastRunningPace = 0;
   activity.smoothedSpeedCentiMps = 0;
   activity.recoveryPoints = [];
 }
@@ -227,6 +229,9 @@ function updateSpeedWindow(activity, point) {
   var stopSpeedCentiMps = stopSpeedCentiMpsForActivity(activity);
   if (rawCentiMps <= stopSpeedCentiMps ||
       (recentCentiMps !== null && recentCentiMps <= stopSpeedCentiMps)) {
+    // A short leg can be snapped to the previous point by the jitter
+    // filter. A stationary window, however, should blank pace immediately.
+    if (rawCentiMps <= stopSpeedCentiMps) { activity.lastRunningPace = 0; }
     activity.smoothedSpeedCentiMps = 0;
     return;
   }
@@ -240,6 +245,10 @@ function updateSpeedWindow(activity, point) {
       (activity.smoothedSpeedCentiMps * (1 - alpha)) +
       (rawCentiMps * alpha)
     );
+  }
+  if (activity.type === 'running') {
+    activity.lastRunningPace = Math.round(100000 / activity.smoothedSpeedCentiMps);
+    activity.lastRunningPaceAt = point.t;
   }
 }
 
@@ -340,6 +349,14 @@ function metricsFromActivity(activity, atMs) {
       (activity.smoothedSpeedCentiMps || 0);
   var paceSPerKm = speedCentiMps > 0 ?
       Math.round(100000 / speedCentiMps) : 0;
+
+  // Display only. Leave the speed used by GPS filtering and the saved
+  // distance unchanged. Repeated stationary fixes cannot extend the hold.
+  if (!paceSPerKm && !activity.paused && !stale && activity.type === 'running' &&
+      activity.lastRunningPace && atMs >= activity.lastRunningPaceAt &&
+      atMs - activity.lastRunningPaceAt < RUN_PACE_GRACE_MS) {
+    paceSPerKm = activity.lastRunningPace;
+  }
 
   return {
     distanceM: Math.round(activity.distanceM),

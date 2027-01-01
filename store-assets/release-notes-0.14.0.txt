@@ -1,0 +1,5 @@
+Live running pace stays visible through brief GPS fluctuations. Pacelet can hold the last pace for up to four seconds when the recent track still shows movement. Recorded distances are unchanged.
+
+If you haven’t chosen yet, Pacelet asks once after saving a workout whether you’d like to share optional statistics. Sharing starts off. Yes covers future activities only. Select More for details or change your choice in phone settings. Statistics exclude heart rate and location data.
+
+Strava requires your own API client. Its secret and tokens stay in Pebble app settings on your phone.
